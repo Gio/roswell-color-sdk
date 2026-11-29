@@ -258,6 +258,12 @@ def chars_text(chars):
     return ''.join('\\\\' if c == '\\' else c if c.isprintable() else '\\x%02x' % ord(c) for c in chars)
 
 
+def fallback_text(ch):
+    """The fallback as the one-character field shows it. A space goes as \\x20: an entry that looks
+    empty but holds a character is how you end up typing a second one by mistake."""
+    return '\\x20' if ch == ' ' else chars_text(ch)
+
+
 def parse_chars(text):
     """chars_text back to characters: (chars, None), or (None, why not)."""
     out = []
@@ -2454,8 +2460,11 @@ class FontEditor(Editor):
         spin(s, self.hv, 1, FONT_MAX_SIZE, self.size_changed, width=2).pack(side='left', padx=2)
         ttk.Label(s, text='tiles').pack(side='left')
         ttk.Label(s, text='Fallback').pack(side='left', padx=(z(16), 2))
-        self.fallback = Field(s, chars_text(f['fallback']), self.set_fallback, width=5)
+        self.fallback = Field(s, fallback_text(f['fallback']), self.set_fallback, width=5)
         self.fallback.pack(side='left')
+        # one character only, so typing replaces what is there instead of adding to it
+        self.fallback.bind('<FocusIn>', lambda e: self.fallback.after_idle(self.fallback.select_range, 0, 'end'))
+        ttk.Button(s, text='Use glyph', width=9, command=self.fallback_from_glyph).pack(side='left', padx=(z(4), 0))
         self.pal = ttk.Combobox(s, state='readonly', width=10, values=[p['name'] for p in app.proj.palettes])
         self.pal.set(app.proj.palette(f.get('preview', ''))['name'])
         self.pal.bind('<<ComboboxSelected>>', self.palette_chosen)
@@ -2538,7 +2547,7 @@ class FontEditor(Editor):
         self.wv.set(str(f['size'][0]))
         self.hv.set(str(f['size'][1]))
         self.chars.set_value(chars_text(f['chars']))
-        self.fallback.set_value(chars_text(f['fallback']))
+        self.fallback.set_value(fallback_text(f['fallback']))
         self.sheet.set(f, self.colors())
         self.draw_sample()
         self.sheet.select(self.sheet.sel if glyph is None else glyph)
@@ -2578,12 +2587,35 @@ class FontEditor(Editor):
 
     def set_fallback(self, v):
         chars, err = parse_chars(v)
-        if err or len(chars) != 1 or chars not in self.font['chars']:
-            return 'The fallback is one of the font\'s characters, drawn for any character it does not have.'
+        if err:
+            return err
+        if len(chars) != 1:
+            return ('The fallback is one character, drawn for any character the font does not have; this is '
+                    '%d. The field already holds the current fallback, so replace it rather than type after '
+                    'it.' % len(chars))
+        if chars not in self.font['chars']:
+            return ('The font has no %s, so it cannot be the fallback. Pick one from Characters, or select '
+                    'its glyph and press "Use glyph".' % char_name(chars))
         self.app.hist.checkpoint(self.font)
         self.font['fallback'] = chars
         self.draw_sample()
         return None
+
+    def fallback_from_glyph(self):
+        """The selected glyph becomes the fallback, so a character you cannot type needs no \\xNN."""
+        g = self.sheet.sel
+        if not 0 <= g < len(self.font['chars']):
+            self.app.status('Select a glyph in the sheet first')
+            return
+        ch = self.font['chars'][g]
+        if ch == self.font['fallback']:
+            self.app.status('%s is already the fallback' % char_name(ch))
+            return
+        self.app.hist.checkpoint(self.font)
+        self.font['fallback'] = ch
+        self.fallback.set_value(fallback_text(ch))
+        self.draw_sample()
+        self.app.status('Fallback is now %s (glyph %d)' % (char_name(ch), g))
 
 
 # ---------------------------------------------------------------- maps: pictures and metatiles
