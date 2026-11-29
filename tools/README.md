@@ -12,16 +12,20 @@ JSON files (the source), and the editor exports C from them. Python tools need o
 ## Where things go
 
 By default both projects live in `assets/` at the project root (the folder above `tools/`). Their files have
-different names, so they share the folder. The C goes to `data/`:
+different names, so they share the folder. Each thing has its own JSON file, and the export writes a C file for
+each, laid out the same way under `data/`. The headers go to `inc/`:
 
 | Folder | What is in it |
 | --- | --- |
-| `assets/` | The source: `art.json`, `palettes.json`, `fonts/`, `groups/`, `pictures/` (art) and `sound.json`, `waves.json`, `instruments.json`, `songs/`, `sfx/` (audio) |
-| `data/art/` | `art.h` and the `art_*.c` files |
-| `data/music/` | `sound_songs.c`: the songs |
-| `data/sounds/` | `sound.h`, `sound_sfx.c`, `sound_waves.c` and `sound_driver.c`: the sound effects, the waves and the driver that plays them with the music |
+| `assets/` | The source. Art: `art.json`, and one file per thing in `palettes/`, `fonts/`, `tiles/`, `sprites/`, `metatiles/` and `pictures/`. Audio: `audio.json`, and one file per thing in `waves/`, `instruments/`, `music/` and `sounds/` |
+| `data/art/` | The art: `palettes/<name>.c`, `fonts/<name>.c`, `tiles/<name>.c`, `sprites/<name>.c`, `metatiles/<name>.c`, `pictures/<id>.c`, and `art.c` (the `ART_PICTURES` table) |
+| `data/sound/` | The audio: `music/<name>.c` (a song each), `sounds/<name>.c` (a sound effect each), `waves/<name>.c` (a wave each), `sound.c` (the `SND_SONGS` and `SND_SFXS` tables) and `sound_driver.c` (plays a song and sound effects together) |
+| `inc/` | The headers: `art.h`, which declares all of the art, and `sound.h`, which declares the music, the sound effects, the waves and the driver |
 
-`data/music/sound_songs.c` includes `../sounds/sound.h`, so the two folders must stay side by side.
+Instruments are not exported: their settings go into every note that uses them.
+
+The C files include their header by name (`#include "art.h"`, `#include "sound.h"`), so `inc/` must be on the
+include path; the Makefile's `-Iinc` does that.
 
 ## Running the editors
 
@@ -42,19 +46,31 @@ The other commands take the folder too, and default to `assets/` without it:
     py tools/arted.py export [art dir] [C dir]       py tools/auded.py export [audio dir] [C dir]
                                                      py tools/auded.py wav [audio dir] <tune> <file>
 
-**Where the C goes.** Each project remembers its export folder in its `art.json` or `sound.json`
-(`"export"`, relative to the project, so they can move together). A new art project exports to `data/art`
-beside its folder. A new audio project exports to `data` beside its folder, and writes `music/` and `sounds/`
-in it. A C dir given to `new` is used instead. File > Export folder in the editor changes it. A C dir given
-to `export` is used for that run only.
+**Where the C goes.** Each project remembers its export folder in its `art.json` or `audio.json`
+(`"export"`, relative to the project, so they can move together), and where its header goes in `"include"`
+(`inc` beside its folder; change it in the JSON). A new art project exports to `data/art` beside its folder; a
+new audio project exports to `data/sound` beside its folder, and writes `music/`, `sounds/` and `waves/` in it.
+A C dir given to `new` is used instead. File > Export folder in the editor changes it. A C dir given to
+`export` is used for that run only.
 
 ## Art: `arted.py`
 
-Palettes, fonts, groups of sprite and background tiles, sprites and metatiles, and place pictures.
+Palettes, fonts, tile sets, sprites, metatiles and pictures, each in its own file.
 
-- The New menu makes a palette, font, group, sprite, metatile, tile or picture; File > Save writes the
+- A tile set (`tiles/<name>.json`) is a named list of 8x8 tiles. Each sprite and metatile names the tile set
+  it is drawn from, and its parts or cells give tile numbers in that set. Several sprites and metatiles can
+  share one set. A tile set that something uses cannot be deleted, and renaming it updates its users.
+- In C: `ART_PAL_<NAME>`, `ART_FONT_<NAME>_*`, `ART_TILES_<NAME>` (with `_COUNT`), `ART_SPRITE_<NAME>`,
+  `ART_MT_<NAME>` and `ART_PIC_<ID>`. A sprite or metatile also points at its tile set (`.tiles`,
+  `.tile_count`). `#include "art.h"`; the Makefile's `-Iinc` finds it.
+- The New menu makes a palette, font, tile set, sprite, metatile, tile or picture; File > Save writes the
   project; File > Export C writes the C. Help > Keys lists the controls.
-- `check` lists anything that would stop the export. `check`, `new` and `export` need no display.
+- File > Import files and File > Import folder add art from elsewhere: things' JSON files, a whole art project,
+  or a folder of JSON files. A name that is taken becomes `name_2`, `name_3`, ... (a thing identical to the one
+  already there is used instead), and what the imported things name follows. A sprite or metatile from an art
+  project brings its tile set, and a font, tile set or picture its preview palette. `arted.py import <art dir>
+  <source>...` does the same from the command line and saves.
+- `check` lists anything that would stop the export. `check`, `new`, `export` and `import` need no display.
 - The file layout is described at the top of `arted.py`.
 
 ## Audio: `auded.py`
@@ -62,12 +78,19 @@ Palettes, fonts, groups of sprite and background tiles, sprites and metatiles, a
 Songs, sound effects, instruments and waves for the console's 4 channels (CH1 pulse with sweep, CH2 pulse,
 CH3 wave, CH4 noise).
 
+- A song (`music/<name>.json`) loops; a sound effect (`sounds/<name>.json`) plays once.
+- An instrument (`instruments/<name>.json`) is a channel's settings: duty or wave, volume, envelope, length,
+  sweep, noise width. A note names its instrument.
+- A wave (`waves/<name>.json`) is the shape the wave channel (CH3) plays: 32 samples of 0..15, repeated at the
+  note's pitch. The pulse and noise channels have fixed shapes, so only CH3 instruments use a wave.
+- In C: `SND_SONG_<NAME>`, `SND_SFX_<NAME>` and `SND_WAVE_<NAME>`, with the lists `SND_SONGS` and `SND_SFXS`.
+
 - Songs and sound effects are grids of notes, a row at a time, typed on the keyboard like a piano
   (Help > Keys). Space plays from the cursor. What you hear is what the console plays: the preview is
   checked against the console sample for sample.
 - `check` lists problems and `wav` writes a song or sound effect to a .wav. None of the commands need a
   display.
-- In the game, `#include "sound.h"` (from `data/sounds/`), call `snd_update()` once a frame,
+- In the game, `#include "sound.h"` (from `inc/`), call `snd_update()` once a frame,
   `snd_music_play(&SND_SONG_TITLE)` for a song and `snd_sfx_play(&SND_SFX_BLIP)` for a sound effect. A sound
   effect takes the channels it uses from the song until it ends (the exported `sound.h` lists it all).
 - The file layout is described at the top of `auded.py`.

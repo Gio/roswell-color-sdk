@@ -12,7 +12,7 @@
 #    make raylib            imports and builds raylib
 #    make release           performs full build
 #    make dist              creates .tar archive
-#    make clean             cleans intermediate files (keeps raylib)
+#    make clean             cleans built and intermediate files (keeps raylib)
 #    make distclean         cleans all built and imported files
 #
 #  Layout:
@@ -34,8 +34,8 @@
 ### §1.1 Names
 NAME       = rcsdk
 VERSION    = 0
-SUBVERSION = 1
-MINVERSION = 2
+SUBVERSION = 2
+MINVERSION = 0
 DIST_NAME  = $(NAME)-v$(VERSION).$(SUBVERSION).$(MINVERSION)
 
 # Raylib
@@ -63,6 +63,8 @@ rayLIB  = $(libDir)/raylib
 raySRC  = $(venDir)/raylib
 rayTMP  = $(tmpDir)/raylib
 sdkDir  = $(DIST_NAME)
+sdkInc  = $(sdkDir)/inc/$(NAME)
+sdkLib  = $(sdkDir)/lib/$(NAME)
 sdkTool = $(sdkDir)/tools
 
 ### §1.4 Vendor
@@ -81,7 +83,7 @@ OBJS = $(objDir)/core.o     \
        $(objDir)/platform.o
 
 # Outputs
-SDK_LIB    = $(tmpDir)/librc.a
+TMP_LIB    = $(tmpDir)/librc.a
 
 ### §1.6 Make stuff
 .RECIPEPREFIX = »
@@ -124,8 +126,8 @@ tools:
 
 # Roswell Color SDK library
 .PHONY: rcsdk
-rcsdk: $(SDK_LIB)
-$(SDK_LIB): $(OBJS)
+rcsdk: $(TMP_LIB)
+$(TMP_LIB): $(OBJS)
 » rm -f $@
 » $(AR) rcs $@ $^
 
@@ -133,10 +135,10 @@ $(SDK_LIB): $(OBJS)
 # Release
 .PHONY: release
 release: rcsdk raylib tools
-» mkdir -p $(sdkDir)/$(rayLIB) $(sdkDir)/$(rayINC)
-» cp $(SDK_LIB) $(sdkDir)/$(libDir)
+» mkdir -p $(sdkDir)/$(rayLIB) $(sdkDir)/$(rayINC) $(sdkInc) $(sdkLib)
+» cp $(TMP_LIB) $(sdkLib)
 » cp $(RAYLIB_LIB) $(sdkDir)/$(rayLIB)
-» cp $(incDir)/rc_dev.h $(sdkDir)/$(incDir)
+» cp $(incDir)/rc_dev.h $(sdkInc)
 » cp $(RAYLIB_HEADER) $(sdkDir)/$(rayINC)
 » cp LICENSE $(sdkDir)
 
@@ -150,9 +152,10 @@ dist: release
 # Easy clean
 .PHONY: clean
 clean:
-» rm -rf $(objDir) $(SDK_LIB) 
+» rm -rf $(objDir) $(TMP_LIB) $(sdkDir)
 
 # Full clean (even raylib)
 .PHONY: distclean
 distclean:
 » rm -rf $(tmpDir) $(libDir) $(rayINC) $(venDir) $(sdkDir) $(DIST_NAME).tar $(DIST_NAME).tar.*
+

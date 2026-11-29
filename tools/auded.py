@@ -3,7 +3,7 @@
 
 The sound project is the source of the game's music and sound effects: this edits, plays, checks and exports
 it. By default it is the project's assets/ folder (the folder above tools/, shared with the art project,
-whose files have other names), and it exports to data/music/ and data/sounds/. Standard library only
+whose files have other names), and it exports to data/sound/. Standard library only
 (tkinter for the editor). It plays what it shows the way the console does: the preview is a copy of the
 console's 4 channels, sample for sample.
 
@@ -15,20 +15,20 @@ console's 4 channels, sample for sample.
 
 The sound dir defaults to assets/. The editor opens the sound project in that folder; a folder that does
 not exist yet is made, with a blank sound project in it. File > Open folder switches to another (typed, or
-picked with Browse). Each project keeps the folder it exports to in sound.json ("export", relative to the
-project; a new one exports to data beside it). The export writes two folders in it: music/ (the songs)
-and sounds/ (the sound effects, the waves, the driver and sound.h). File > Export folder changes it; a C
-out dir given to `export` is used for that run only (music/ and sounds/ go in it the same way).
+picked with Browse). Each project keeps where it exports to in audio.json, relative to the project:
+"export" for the C files (a new one exports to data/sound beside it) and "include" for sound.h (inc beside it;
+the C finds it on the include path, -Iinc). File > Export folder changes the C folder; a C out dir given
+to `export` is used for that run only.
 File > Save writes the project and File > Export C writes the C, the way `export` does.
 Help > Keys lists the controls. export, check and wav need no display or Tk.
 
-The layout of a sound project (all JSON):
-  sound.json           {"songs": [names], "sfx": [names]}, in export order, and "export": the folder
-                       Export C writes, relative to this one
-  waves.json           {"waves": [{"name", "samples": 32 hex digits}]}: the shapes the wave channel plays
-  instruments.json     {"instruments": [instrument]}
-  songs/<name>.json    {"name", "speed", "loop", "rows": [row]}
-  sfx/<name>.json      {"name", "speed", "rows": [row]}: a sound effect; it plays once
+The layout of a sound project (all JSON, one file per thing; the lists in audio.json give the order):
+  audio.json             {"waves", "instruments", "music", "sounds": [names], "export": the C folder,
+                          "include": the sound.h folder}
+  waves/<name>.json      {"name", "samples": 32 hex digits}: a shape the wave channel (CH3) plays
+  instruments/<name>.json  an instrument (below)
+  music/<name>.json      {"name", "speed", "loop", "rows": [row]}: a song
+  sounds/<name>.json     {"name", "speed", "rows": [row]}: a sound effect; it plays once
 
   instrument  {"name", "type": "pulse" | "wave" | "noise", then the fields of its type:
                 pulse:  "duty" 12|25|50|75, "volume" 0..15, "env_dir" "down"|"up", "env_pace" 0..7, "length" 0..64,
@@ -51,9 +51,11 @@ The layout of a sound project (all JSON):
                              frequency x 128, the nearest the console has).
               "~C-4"         slide: change the pitch of the note playing without restarting it (CH1..CH3).
 
-Export: one rc_music per song and per sound effect (rc_dev.h section 11), and a small driver,
-sound_driver.c, that plays a song and sound effects together: a sound effect takes the channels
-it uses from the song until it ends.
+Export: one rc_music per song and per sound effect (rc_dev.h section 11), and a small driver that plays
+a song and sound effects together: a sound effect takes the channels it uses from the song until it ends.
+One C file per thing, the way the source is laid out: music/<name>.c, sounds/<name>.c, waves/<name>.c,
+and sound.c (the SND_SONGS and SND_SFXS tables) and sound_driver.c; sound.h, in the include folder,
+declares them all. Instruments are not exported: their settings are in every note that uses them.
 """
 import copy
 import functools
@@ -109,13 +111,19 @@ def cid(s):
 # ================================================================ paths
 PROJECT_DIR = Path(__file__).resolve().parent.parent   # the game project: the folder above tools/
 DEFAULT_SOUND = PROJECT_DIR / 'assets'                 # the sound project when no folder is given
-MUSIC_DIR, SOUNDS_DIR = 'music', 'sounds'              # what the export writes in its folder
+MUSIC_DIR, SOUNDS_DIR, WAVES_DIR = 'music', 'sounds', 'waves'   # the folders of songs, sound effects and waves
+INDEX = 'audio.json'                                   # the project's root file
 
 
 def default_export(root):
-    """Where a project in root exports to when its sound.json does not say: data beside root, so the C goes
-    to data/music and data/sounds."""
-    return Path(root).parent / 'data'
+    """Where a project in root exports to when its audio.json does not say: data/sound beside root, so the C goes
+    to data/sound/music, data/sound/sounds, data/sound/waves and data/sound itself."""
+    return Path(root).parent / 'data' / 'sound'
+
+
+def default_include(root):
+    """Where a project in root writes sound.h when its audio.json does not say: inc beside root."""
+    return Path(root).parent / 'inc'
 
 
 def rel_path(path, start):
@@ -365,11 +373,12 @@ class Project:
         wave, one instrument for each channel and an empty song. out is where it exports to (default:
         default_export). Returns it."""
         root = Path(root)
-        if (root / 'sound.json').exists():
-            raise FileExistsError('%s already has a sound project (sound.json)' % root)
+        if (root / INDEX).exists():
+            raise FileExistsError('%s already has a sound project (audio.json)' % root)
         p = cls.__new__(cls)
         p.root, p.files = root, set()
-        p.settings = {'export': rel_path(out or default_export(root), root)}
+        p.settings = {'export': rel_path(out or default_export(root), root),
+                      'include': rel_path(default_include(root), root)}
         p.waves = [{'name': 'triangle', 'samples': wave_text(WAVE_SHAPES['triangle'])}]
         p.instruments = [blank_instrument('lead', 'pulse'), blank_instrument('bass', 'wave', 'triangle'),
                          dict(blank_instrument('drum', 'noise'), env_pace=1)]
@@ -386,13 +395,13 @@ class Project:
 
     def load(self):
         self.files = set()
-        idx = self._read('sound.json')
-        self.settings = {'export': idx.get('export') or rel_path(default_export(self.root), self.root)}
-        self.waves = self._read('waves.json')['waves'] if (self.root / 'waves.json').exists() else []
-        self.instruments = [norm_instrument(d) for d in self._read('instruments.json')['instruments']] \
-            if (self.root / 'instruments.json').exists() else []
-        self.songs = [self._tune('songs/%s.json' % n, True) for n in idx.get('songs', [])]
-        self.sfx = [self._tune('sfx/%s.json' % n, False) for n in idx.get('sfx', [])]
+        idx = self._read(INDEX)
+        self.settings = {'export': idx.get('export') or rel_path(default_export(self.root), self.root),
+                         'include': idx.get('include') or rel_path(default_include(self.root), self.root)}
+        self.waves = [self._read('%s/%s.json' % (WAVES_DIR, n)) for n in idx.get('waves', [])]
+        self.instruments = [norm_instrument(self._read('instruments/%s.json' % n)) for n in idx.get('instruments', [])]
+        self.songs = [self._tune('%s/%s.json' % (MUSIC_DIR, n), True) for n in idx.get('music', [])]
+        self.sfx = [self._tune('%s/%s.json' % (SOUNDS_DIR, n), False) for n in idx.get('sounds', [])]
 
     def _tune(self, rel, song):
         d = self._read(rel)
@@ -406,11 +415,14 @@ class Project:
 
     # ---- saving
     def documents(self):
-        yield 'sound.json', {'songs': [t['name'] for t in self.songs], 'sfx': [t['name'] for t in self.sfx],
-                             'export': self.settings['export']}
-        yield 'waves.json', {'waves': self.waves}
-        yield 'instruments.json', {'instruments': self.instruments}
-        for folder, tunes in (('songs', self.songs), ('sfx', self.sfx)):
+        yield INDEX, {'waves': [w['name'] for w in self.waves], 'instruments': [x['name'] for x in self.instruments],
+                      'music': [t['name'] for t in self.songs], 'sounds': [t['name'] for t in self.sfx],
+                      'export': self.settings['export'], 'include': self.settings['include']}
+        for w in self.waves:
+            yield '%s/%s.json' % (WAVES_DIR, w['name']), w
+        for x in self.instruments:
+            yield 'instruments/%s.json' % x['name'], x
+        for folder, tunes in ((MUSIC_DIR, self.songs), (SOUNDS_DIR, self.sfx)):
             for t in tunes:
                 d = {k: t[k] for k in ('name', 'speed', 'loop') if k in t}
                 d.update((k, v) for k, v in t.items() if k not in d and k != 'rows')
@@ -418,8 +430,8 @@ class Project:
                 yield '%s/%s.json' % (folder, t['name']), d
 
     def save(self):
-        """Writes every file whose text changed, and removes the file of a song or sound effect that was
-        renamed or deleted (only files this project loaded or saved)."""
+        """Writes every file whose text changed, and removes the file of a thing that was renamed or
+        deleted (only files this project loaded or saved)."""
         written, now = 0, set()
         for rel, v in self.documents():
             written += write_text(self.root / rel, fmt(v) + '\n')
@@ -439,8 +451,12 @@ class Project:
         return written
 
     def export_dir(self):
-        """Where the C goes: the folder sound.json names, relative to the project."""
+        """Where the C goes: the folder audio.json names, relative to the project."""
         return Path(os.path.normpath(self.root / self.settings['export']))
+
+    def include_dir(self):
+        """Where sound.h goes: the folder audio.json names in "include", relative to the project."""
+        return Path(os.path.normpath(self.root / self.settings['include']))
 
     # ---- lookups
     def instrument(self, name):
@@ -886,63 +902,69 @@ def tune_c(proj, kind, t):
 
 
 def export_files(proj, src='sound'):
-    """{file path in the export folder: text} of the export. The songs go in music/, the rest in sounds/;
-    the songs include sound.h from there."""
-    S, M = SOUNDS_DIR + '/', MUSIC_DIR + '/'
+    """The export: ({file path in the export folder: text}, the text of sound.h). One file per song
+    (music/), sound effect (sounds/) and wave (waves/), and sound.c (the tables) and sound_driver.c;
+    sound.h goes in the include folder."""
     files = {}
     h = [SOUND_H_TOP % (GENERATED, src)]
-    h.append('/* Waves: 32 samples of 4 bits, high nibble first. */')
+    h.append('/* Waves: 32 samples of 4 bits, high nibble first (waves/<name>.c). */')
     h += ['extern const uint8_t SND_WAVE_%s[RC_WAVE_BYTES];' % cid(w['name']) for w in proj.waves]
-    for kind, tunes, word in (('song', proj.songs, 'SONG'), ('sfx', proj.sfx, 'SFX')):
+    for kind, tunes, word, folder in (('song', proj.songs, 'SONG', MUSIC_DIR), ('sfx', proj.sfx, 'SFX', SOUNDS_DIR)):
         h.append('')
-        h.append('/* %s, in the order of %s (a list of %d). */' % ('Songs' if kind == 'song' else 'Sound effects',
-                                                                 'SND_SONGS' if kind == 'song' else 'SND_SFXS', len(tunes)))
+        h.append('/* %s (%s/<name>.c), in the order of %s (a list of %d). */' % (
+            'Songs' if kind == 'song' else 'Sound effects', folder, 'SND_%sS' % word, len(tunes)))
         h.append('#define SND_%s_COUNT %d' % (word, len(tunes)))
         h += ['extern const rc_music SND_%s_%s;' % (word, cid(t['name'])) for t in tunes]
         h.append('extern const rc_music *const SND_%sS[%s];%s' % (
             word, 'SND_%s_COUNT' % word if tunes else '1', '' if tunes else '   /* none yet: { 0 } */'))
     h.append(DRIVER_H)
     h.append('#endif')
-    files[S + 'sound.h'] = '\n'.join(h) + '\n'
+    header = '\n'.join(h) + '\n'
 
-    w = ['/* %s from %s/waves.json - do not edit. */' % (GENERATED, src), '#include "sound.h"', '']
+    def top(rel):
+        return '/* %s from %s/%s - do not edit. */\n#include "sound.h"\n\n' % (GENERATED, src, rel)
+
     for x in proj.waves:
         b = wave_bytes(wave_samples(x['samples']))
-        w.append('const uint8_t SND_WAVE_%s[RC_WAVE_BYTES] = { %s };' % (cid(x['name']), ', '.join(hx(v) for v in b)))
-    files[S + 'sound_waves.c'] = '\n'.join(w) + '\n'
+        files['%s/%s.c' % (WAVES_DIR, x['name'])] = top('%s/%s.json' % (WAVES_DIR, x['name'])) + \
+            'const uint8_t SND_WAVE_%s[RC_WAVE_BYTES] = { %s };\n' % (cid(x['name']), ', '.join(hx(v) for v in b))
 
-    for kind, tunes, word, fname, inc in (('song', proj.songs, 'SONG', M + 'sound_songs.c', '../%s/sound.h' % SOUNDS_DIR),
-                                          ('sfx', proj.sfx, 'SFX', S + 'sound_sfx.c', 'sound.h')):
-        s = ['/* %s from %s/%s - do not edit. */' % (GENERATED, src, 'songs' if kind == 'song' else 'sfx'),
-             '#include "%s"' % inc, '']
+    tables = [top(INDEX).rstrip('\n'), '']
+    for kind, tunes, word, folder in (('song', proj.songs, 'SONG', MUSIC_DIR), ('sfx', proj.sfx, 'SFX', SOUNDS_DIR)):
         for t in tunes:
-            s.append(tune_c(proj, kind, t))
+            files['%s/%s.c' % (folder, t['name'])] = top('%s/%s.json' % (folder, t['name'])) + tune_c(proj, kind, t)
         if tunes:
-            s.append('const rc_music *const SND_%sS[SND_%s_COUNT] = {' % (word, word))
-            s += ['    &SND_%s_%s,' % (word, cid(t['name'])) for t in tunes]
-            s.append('};')
+            tables.append('const rc_music *const SND_%sS[SND_%s_COUNT] = {' % (word, word))
+            tables += ['    &SND_%s_%s,' % (word, cid(t['name'])) for t in tunes]
+            tables.append('};')
         else:
-            s.append('const rc_music *const SND_%sS[1] = { 0 };' % word)
-        files[fname] = '\n'.join(s) + '\n'
-    files[S + 'sound_driver.c'] = DRIVER_C % GENERATED
-    return files
+            tables.append('const rc_music *const SND_%sS[1] = { 0 };' % word)
+    files['sound.c'] = '\n'.join(tables) + '\n'
+    files['sound_driver.c'] = DRIVER_C % GENERATED
+    return files, header
 
 
-def export(proj, out=None):
-    """Checks, then writes the C to out (default: the project's export folder). Returns (problems, files
-    written, stale files removed); with problems nothing is written."""
+def export(proj, out=None, inc=None):
+    """Checks, then writes the C to out and sound.h to inc (defaults: the project's folders). Returns
+    (problems, files written, stale files removed); with problems nothing is written."""
     bad = check(proj)
     if bad:
         return bad, [], []
     out = Path(out) if out else proj.export_dir()
-    files = export_files(proj, source_name(proj.root, out))
+    inc = Path(inc) if inc else proj.include_dir()
+    files, header = export_files(proj, source_name(proj.root, out))
     written = [n for n, text in files.items() if write_text(out / n, text)]
-    removed = []
-    for sub in (MUSIC_DIR, SOUNDS_DIR):
-        for f in sorted((out / sub).glob('*.[ch]')):
-            n = '%s/%s' % (sub, f.name)
+    if write_text(inc / 'sound.h', header):
+        written.append(rel_path(inc / 'sound.h', out))
+    # a thing that was renamed or deleted leaves its old file behind, and so do earlier layouts
+    # (sound_songs.c, sound_sfx.c, sound_waves.c, sounds/sound.h); only files this tool wrote go
+    removed, keep = [], (inc / 'sound.h').resolve()
+    for sub in ('', MUSIC_DIR, SOUNDS_DIR, WAVES_DIR):
+        d = out / sub
+        for f in sorted(d.glob('*.[ch]')) if d.is_dir() else []:
+            n = (sub + '/' if sub else '') + f.name
             top = f.read_text(encoding="utf-8", errors="replace")[:300]
-            if n not in files and any(m in top for m in (GENERATED,) + OLD_GENERATED):
+            if n not in files and f.resolve() != keep and any(m in top for m in (GENERATED,) + OLD_GENERATED):
                 f.unlink()
                 removed.append(n)
     return [], written, removed
@@ -2544,7 +2566,7 @@ def open_project(folder):
     """The sound project in folder: (Project, False), or (Project, True) when there was none and a blank one
     was made, the folder too if it did not exist."""
     folder = Path(folder)
-    if (folder / 'sound.json').exists():
+    if (folder / INDEX).exists():
         return Project(folder), False
     if folder.exists() and not folder.is_dir():
         raise NotADirectoryError('%s is a file, not a folder' % folder)
@@ -2599,7 +2621,7 @@ class FolderDialog:
         p = self.folder()
         if p is None:
             text = 'Type a folder, or Browse to one.'
-        elif (p / 'sound.json').exists():
+        elif (p / INDEX).exists():
             text = 'Opens the sound project there.'
         elif p.exists() and not p.is_dir():
             text = 'That is a file, not a folder.'
@@ -2924,10 +2946,10 @@ class App:
         self.status(what)
 
     def show_export_dir(self):
-        self.file_menu.entryconfigure(3, label='Export C to %s/{%s,%s}' % (self.proj.settings['export'], MUSIC_DIR, SOUNDS_DIR))
+        self.file_menu.entryconfigure(3, label='Export C to %s' % self.proj.settings['export'])
 
     def set_export_dir(self, path):
-        """Makes the project export to path (kept in sound.json, relative to the project)."""
+        """Makes the project export to path (kept in audio.json, relative to the project)."""
         rel = rel_path(path, self.proj.root)
         if rel != self.proj.settings['export']:
             self.hist.checkpoint(self.proj.settings)
@@ -2938,7 +2960,7 @@ class App:
     def choose_export_dir(self):
         from tkinter import filedialog
         d = self.proj.export_dir()
-        path = filedialog.askdirectory(title='Where Export C writes %s/ and %s/' % (MUSIC_DIR, SOUNDS_DIR), mustexist=False,
+        path = filedialog.askdirectory(title='Where Export C writes the C (%s/, %s/, %s/ and the rest)' % (MUSIC_DIR, SOUNDS_DIR, WAVES_DIR), mustexist=False,
                                        initialdir=str(d if d.exists() else self.proj.root))
         if path:
             self.set_export_dir(path)
@@ -3071,8 +3093,8 @@ def run_check(folder):
 
 
 def run_new(folder, out=None):
-    if (folder / 'sound.json').exists():
-        print('%s already has a sound project (sound.json); nothing was changed.' % folder, file=sys.stderr)
+    if (folder / INDEX).exists():
+        print('%s already has a sound project (audio.json); nothing was changed.' % folder, file=sys.stderr)
         return 1
     p = Project.create(folder, out)
     print('made a blank sound project in %s: wave triangle, instruments lead, bass and drum, an empty song; it '
@@ -3106,8 +3128,8 @@ def main(argv):
     folder = Path(args[0]) if args else DEFAULT_SOUND
     if cmd == 'new':
         return run_new(folder, Path(args[1]) if len(args) > 1 else None)
-    if not (folder / 'sound.json').exists():
-        print('%s has no sound project (sound.json). Make a blank one with `new`, or open the folder in the editor.'
+    if not (folder / INDEX).exists():
+        print('%s has no sound project (audio.json). Make a blank one with `new`, or open the folder in the editor.'
               % folder, file=sys.stderr)
         return 1
     if cmd == 'export':
