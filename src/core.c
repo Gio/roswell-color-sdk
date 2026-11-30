@@ -27,6 +27,7 @@ void rc_reset(void)
     rc__display_reset();
     rc__audio_reset();
     rc__input_reset();
+    rc__rng_reset();
     memset(g_audio, 0, sizeof g_audio);
     g_frames = 0;
     g_debug = false;

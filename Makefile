@@ -9,6 +9,7 @@
 #    make                   performs full build
 #    make rcsdk             builds librc
 #    make tools             copies tools
+#    make test              builds and runs test programs
 #    make raylib            imports and builds raylib
 #    make release           performs full build
 #    make dist              creates .tar archive
@@ -17,12 +18,13 @@
 #
 #  Layout:
 #    src/                   SDK source
-#    tools                  art & audio editors
+#    tools/                 art & audio editors
+#    tests/                 test programs (see tests/README.md)
 #    inc/                   headers (raylib/raylib.h, rc_dev.h)
-#    lib/raylib             raylib web library (libraylib.web.a)
-#    vendor/raylib          raylib 6 source
+#    lib/raylib/            raylib web library (libraylib.web.a)
+#    vendor/raylib/         raylib 6 source
 #    build/                 intermediate files
-#    rcsdk-x.y,z/           SDK output
+#    rcsdk-x.y.z/           SDK output
 #
 #
 #  Calling 'make' checks first for 'lib/raylib/libraylib.web.a', and, if not
@@ -34,25 +36,29 @@
 ### §1.1 Names
 NAME       = rcsdk
 VERSION    = 0
-SUBVERSION = 2
-MINVERSION = 1
+SUBVERSION = 3
+MINVERSION = 0
 DIST_NAME  = $(NAME)-v$(VERSION).$(SUBVERSION).$(MINVERSION)
 
 # Raylib
 RAYLIB_VERSION = 6.0
 
 ### §1.2 Utils
-CC  = emcc
-AR  = emar
-TAR = tar
-ZIP = lzip
+CC   = emcc
+AR   = emar
+TAR  = tar
+ZIP  = lzip
+NODE = node
 
-# Flags
-CFLAGS = -std=c99 -Wall -Wextra -O2
+# Flags (tests link emscripten's own GLFW, which libraylib.web.a needs)
+CFLAGS    = -std=c99 -Wall -Wextra -O2
+TESTFLAGS =
+TESTLIBS  = -sUSE_GLFW=3
 
 ### §1.3 Directories
 srcDir  = src
 toolDir = tools
+testDir = tests
 incDir  = inc
 libDir  = lib
 venDir  = vendor
@@ -62,6 +68,7 @@ rayINC  = $(incDir)/raylib
 rayLIB  = $(libDir)/raylib
 raySRC  = $(venDir)/raylib
 rayTMP  = $(tmpDir)/raylib
+testTMP = $(tmpDir)/test
 sdkDir  = $(DIST_NAME)
 sdkInc  = $(sdkDir)/inc/$(NAME)
 sdkLib  = $(sdkDir)/lib/$(NAME)
@@ -80,7 +87,12 @@ OBJS = $(objDir)/core.o     \
        $(objDir)/display.o  \
        $(objDir)/input.o    \
        $(objDir)/audio.o    \
+       $(objDir)/rng.o      \
        $(objDir)/platform.o
+
+# Tests
+TESTS   = core rng tiles map sprites audio music input debug
+TEST_JS = $(TESTS:%=$(testTMP)/test_%.js)
 
 # Outputs
 TMP_LIB    = $(tmpDir)/librc.a
@@ -95,6 +107,13 @@ TMP_LIB    = $(tmpDir)/librc.a
 $(objDir)/%.o: $(srcDir)/%.c $(srcDir)/internal.h $(incDir)/rc_dev.h $(RAYLIB_HEADER)
 » @mkdir -p $(dir $@)
 » $(CC) $(CFLAGS) -I$(srcDir) -I$(incDir) -I$(rayINC) -c -o $@ $<
+
+# Test programs
+$(testTMP)/test_%.js: $(testDir)/test_%.c $(testDir)/rctest.h $(TMP_LIB) $(RAYLIB_LIB)
+» @mkdir -p $(dir $@)
+» $(CC) $(CFLAGS) $(TESTFLAGS) -I$(incDir) -I$(rayINC) -o $@ $< $(TMP_LIB) $(RAYLIB_LIB) $(TESTLIBS)
+
+$(testTMP)/test_debug.js: TESTFLAGS = -DRC_DEBUG
 
 
 ##### §3 Targets #####
@@ -131,7 +150,13 @@ $(TMP_LIB): $(OBJS)
 » rm -f $@
 » $(AR) rcs $@ $^
 
-### §3.2 Serving
+### §3.2 Tasting
+# Test suite
+.PHONY: test
+test: $(TEST_JS)
+» @for t in $(TEST_JS); do $(NODE) $$t || exit 1; done
+
+### §3.3 Serving
 # Release
 .PHONY: release
 release: rcsdk raylib tools
@@ -148,11 +173,11 @@ dist: release
 » $(TAR) -cf $(DIST_NAME).tar $(sdkDir)
 » $(ZIP) -kf $(DIST_NAME).tar
 
-### §3.3 Cleaning
+### §3.4 Cleaning
 # Easy clean
 .PHONY: clean
 clean:
-» rm -rf $(objDir) $(TMP_LIB) $(sdkDir)
+» rm -rf $(objDir) $(testTMP) $(TMP_LIB) $(sdkDir)
 
 # Full clean (even raylib)
 .PHONY: distclean

@@ -20,7 +20,8 @@
  *    9. Audio
  *   10. Controls
  *   11. Asset data formats
- *   12. Debug
+ *   12. Random numbers
+ *   13. Debug
  *
  * ---------------------------------------------------------------------------
  * 1. QUICK START
@@ -79,7 +80,7 @@
  *   - A block that only partly fits (tiles into a bank, a map onto a layer)
  *     copies the part that fits.
  * With RC_DEBUG defined, each of these also prints a warning naming your source
- * file and line. See section 12.
+ * file and line. See section 13.
  *
  * Coordinates. The screen origin (0,0) is the top-left pixel. X grows right and
  * Y grows down.
@@ -205,7 +206,8 @@ void rc_init_headless(void);
  *   with zero entries; scroll (0,0); window hidden at (0,0); all sprites hidden;
  *   sprite size 8x8; all channels stopped and panned to both sides; master
  *   volume 7 on both sides; Wave RAM zeroed; no music; no inputs held; input
- *   feed off; frame counter 0; debug counters cleared. */
+ *   feed off; frame counter 0; the generator seeded with RC_SEED_DEFAULT;
+ *   debug counters cleared. */
 void rc_reset(void);
 
 /* Runs the game loop, calling frame(user) 60 times per second.
@@ -683,7 +685,61 @@ struct rc_music {
 
 
 /* ---------------------------------------------------------------------------
- * 12. DEBUG
+ * 12. RANDOM NUMBERS
+ * ---------------------------------------------------------------------------
+ *
+ * One generator, shared by the whole program. It is a 32-bit PCG: a 64-bit
+ * multiply-and-add step whose output is permuted down to 32 bits. The sequence
+ * depends only on the seed, so a seed replays the same run on every machine,
+ * browser and build.
+ *
+ * rc_reset(), and so rc_init(), seeds it with RC_SEED_DEFAULT. A test that
+ * resets the console gets the same numbers every time it runs.
+ *
+ * For a different game each time, take a seed from the computer clock, once,
+ * after rc_init(). Report it and a player can hand that run back to you:
+ *
+ *     rc_init("My game");
+ *     printf("seed %u\n", (unsigned)rc_seed_from_clock());
+ *     ...
+ *     rc_seed(reported_seed);     // replays that run exactly
+ *
+ * The clock seed mixes the local time in whole seconds (time()), the program's
+ * own clock (clock()) and a count of calls, so two runs started in the same
+ * second still begin apart. Such a seed is easy to guess from when the game was
+ * started: it is the right thing for shuffling a deck and the wrong thing for
+ * anything that has to be unpredictable, such as a key.
+ *
+ * The numbers come out without modulo bias: rc_random_below(6) rolls each of
+ * its six values equally often, which rc_random() % 6 does not.
+ * ------------------------------------------------------------------------- */
+
+/* The seed the console powers on with, and returns to on rc_reset(). */
+#define RC_SEED_DEFAULT 1u
+
+/* Starts the sequence over from seed. Every 32-bit value is a valid seed. */
+void rc_seed(uint32_t seed);
+
+/* Builds a seed from the local computer time, seeds the generator with it and
+ * returns it, so a run can be recorded and replayed later with rc_seed(). */
+uint32_t rc_seed_from_clock(void);
+
+/* The seed the current sequence started from, whichever call set it. */
+uint32_t rc_seed_current(void);
+
+/* The next number in the sequence, 0..4294967295. */
+uint32_t rc_random(void);
+
+/* A number 0..n-1, each as likely as the others. n below 2 returns 0. */
+int rc_random_below(int n);
+
+/* A number lo..hi, both included, each as likely as the others. A hi below lo
+ * returns lo. */
+int rc_random_range(int lo, int hi);
+
+
+/* ---------------------------------------------------------------------------
+ * 13. DEBUG
  * ---------------------------------------------------------------------------
  *
  * Turn debug on with one line BEFORE including this header:
@@ -1018,6 +1074,14 @@ static inline bool rc__d_held(const char *file, int line, int b)     { rc__d_but
 static inline bool rc__d_pressed(const char *file, int line, int b)  { rc__d_buttons(file, line, b); return (rc_pressed)(b); }
 static inline bool rc__d_released(const char *file, int line, int b) { rc__d_buttons(file, line, b); return (rc_released)(b); }
 static inline void rc__d_input_feed(const char *file, int line, int b) { rc__d_buttons(file, line, b); (rc_input_feed)(b); }
+static inline int rc__d_random_below(const char *file, int line, int n) {
+    RC__WARN_IF(n < 1, "rc_random_below(%d) has nothing to choose from; it returns 0", n);
+    return (rc_random_below)(n);
+}
+static inline int rc__d_random_range(const char *file, int line, int lo, int hi) {
+    RC__WARN_IF(hi < lo, "random range %d..%d is empty; it returns %d", lo, hi, lo);
+    return (rc_random_range)(lo, hi);
+}
 static inline void rc__d_init(const char *title)  { (rc_init)(title); rc__dbg_enable(); }
 static inline void rc__d_init_headless(void)      { (rc_init_headless)(); rc__dbg_enable(); }
 static inline void rc__d_reset(void)              { (rc_reset)(); rc__dbg_enable(); }
@@ -1056,6 +1120,8 @@ static inline void rc__d_reset(void)              { (rc_reset)(); rc__dbg_enable
 #define rc_pressed(...)         rc__d_pressed(__FILE__, __LINE__, __VA_ARGS__)
 #define rc_released(...)        rc__d_released(__FILE__, __LINE__, __VA_ARGS__)
 #define rc_input_feed(...)      rc__d_input_feed(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_random_below(...)    rc__d_random_below(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_random_range(...)    rc__d_random_range(__FILE__, __LINE__, __VA_ARGS__)
 
 #else /* !RC_DEBUG: the debug API compiles to nothing and reports zeros. */
 

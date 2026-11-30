@@ -22,6 +22,9 @@ void rc__audio_frame(int16_t out[RC_AUDIO_FRAME_SAMPLES * 2]);
 void rc__input_reset(void);
 void rc__input_update(uint8_t physical);
 
+/* Random numbers (rng.c) */
+void rc__rng_reset(void);
+
 /* Core (core.c) */
 void rc__frame_begin(void);
 void rc__frame_end(void);

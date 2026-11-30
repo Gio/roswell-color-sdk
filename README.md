@@ -20,8 +20,9 @@ The SDK ships with an art editor and an audio editor that export assets straight
 | **Sprites** | 40 sprites, 8×8 or 8×16, 10 per scanline, with hardware-accurate overlap and priority rules |
 | **Audio** | 4 channels: pulse with sweep, pulse, 32-sample wave, noise. Stereo panning, master volume, 44.1 kHz output |
 | **Music** | Frame-timed event tables, looping, shared with sound effects |
+| **Random** | A seedable PCG generator, seeds taken from the computer clock, unbiased ranges |
 | **Controls** | D-pad + A, B, C, Start. Two keyboard layouts and up to 4 gamepads, merged into one controller |
-| **Testing** | Headless mode (browser or Node.js), frame stepping, input feeding, pixel and audio readback |
+| **Testing** | Headless mode (browser or Node.js), frame stepping, input feeding, pixel and audio readback. The SDK's own suite runs with `make test` |
 | **Debug** | `RC_DEBUG` build with per-line limit warnings, an on-screen usage panel and inspection functions |
 
 ### Design rules
@@ -83,7 +84,8 @@ it. It covers:
 9. Audio
 10. Controls
 11. Asset data formats
-12. Debug
+12. Random numbers
+13. Debug
 
 The editors are documented in [`tools/README.md`](tools/README.md).
 
@@ -123,6 +125,7 @@ py tools/auded.py wav assets <tune> out.wav
 
 - [Emscripten](https://emscripten.org/) (`emcc`, `emar`) on your `PATH`
 - GNU Make, `git`, `tar` and `lzip` (for `make dist`)
+- `node`, for `make test`. Emscripten brings its own; `make test NODE=...` points at another
 - Python 3 with tkinter, for the editors
 
 On Windows, run the build from a POSIX shell such as Git Bash or MSYS2.
@@ -138,11 +141,12 @@ The first build looks for `lib/raylib/libraylib.web.a`. If it is missing it buil
 
 | Target | What it does |
 | --- | --- |
-| `make` / `make release` | Full build into `rcsdk-v0.1.2/` |
+| `make` / `make release` | Full build into `rcsdk-v0.3.0/` |
 | `make rcsdk` | Builds `librc.a` only |
 | `make raylib` | Fetches and builds raylib for the web |
 | `make tools` | Copies the editors into the SDK folder |
-| `make dist` | Packs the SDK as `rcsdk-v0.1.2.tar.lz` |
+| `make test` | Builds and runs the test programs under node |
+| `make dist` | Packs the SDK as `rcsdk-v0.3.0.tar.lz` |
 | `make clean` | Removes intermediate files, keeps raylib |
 | `make distclean` | Removes everything built or downloaded |
 
@@ -150,10 +154,24 @@ The first build looks for `lib/raylib/libraylib.web.a`. If it is missing it buil
 > If `make` fails with "permission denied", check that your editor has not re-saved it as UTF-8. `.gitattributes`
 > keeps the encoding in the repository.
 
+### Tests
+
+```sh
+make test                         # build and run every test program under node
+node build/test/test_sprites.js   # run just one, after a make test
+```
+
+Nine headless C programs under [`tests/`](tests/README.md) drive the console with `rc_step()` and check the
+pixels, audio samples, channel state, input state and usage counters against the behaviour `rc_dev.h`
+documents — the clamping and partial-copy rules, the 10-sprites-per-line drop order, sprite priority, the
+opposite-direction input rule, note timing in samples, and the music player's frame timing. Each program
+prints its own tally, and `make test` stops at the first one that fails. `test_debug.c` is the one built
+with `RC_DEBUG`, so it can check the warnings and the debug API themselves.
+
 ### SDK layout
 
 ```
-rcsdk-v0.1.2/
+rcsdk-v0.3.0/
 ├── LICENSE
 ├── inc/
 │   ├── rc_dev.h
@@ -172,8 +190,9 @@ rcsdk-v0.1.2/
 | Path | Contents |
 | --- | --- |
 | `inc/rc_dev.h` | Public API and reference |
-| `src/` | SDK source: `core.c`, `display.c`, `audio.c`, `input.c`, `platform.c` |
+| `src/` | SDK source: `core.c`, `display.c`, `audio.c`, `input.c`, `rng.c`, `platform.c` |
 | `tools/` | Art and audio editors |
+| `tests/` | Test programs, run with `make test` ([`tests/README.md`](tests/README.md)) |
 | `vendor/`, `lib/`, `build/` | raylib source, built libraries and intermediate files (generated, not tracked) |
 
 ## License
