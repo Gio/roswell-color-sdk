@@ -9,10 +9,26 @@
 
 #include "rc_dev.h"
 
+/* What this program may reach, which DMG mode narrows (rc_dev.h section 13). */
+typedef struct {
+    int tiles, banks, bind_slots;
+    int bg_tiles, sprite_tiles;
+    int bg_palettes, sprite_palettes;
+    int screen_colors;
+} rc__limits;
+
 /* Display (display.c) */
 void rc__display_reset(void);
 void rc__display_compose(void);
 const uint8_t *rc__display_rgba(void);    /* 160*144*4 bytes, R G B A */
+void rc__display_limits(rc__limits *out);
+void rc__display_bg_colors(int palette, const rc_color *colors);
+void rc__display_sprite_colors(int palette, const rc_color *colors);
+
+/* DMG mode (dmg.c) */
+void rc__dmg_mode_set(void);
+void rc__dmg_reset(void);
+void rc__dmg_apply(void);    /* resolves the shade selectors into the palettes */
 
 /* Audio (audio.c) */
 void rc__audio_reset(void);

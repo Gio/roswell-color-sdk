@@ -39,6 +39,38 @@ static uint64_t     g_colors_shown;
 
 static int clamp16(int v) { return v < -32768 ? -32768 : v > 32767 ? 32767 : v; }
 
+/* A DMG game reaches half the machine. See rc_dev.h section 13. */
+static int max_tiles(void)    { return rc_dmg() ? RC_DMG_MAX_TILES : RC_MAX_TILES; }
+static int max_banks(void)    { return rc_dmg() ? RC_DMG_MAX_BANKS : RC_MAX_BANKS; }
+static int bind_slots(void)   { return rc_dmg() ? RC_DMG_BIND_SLOTS : RC_BIND_SLOTS; }
+
+void rc__display_limits(rc__limits *out)
+{
+    if (!out) return;
+    out->tiles           = max_tiles();
+    out->banks           = max_banks();
+    out->bind_slots      = bind_slots();
+    out->bg_tiles        = rc_dmg() ? RC_DMG_MAX_BG_TILES : RC_MAX_BG_TILES;
+    out->sprite_tiles    = rc_dmg() ? RC_DMG_MAX_SPRITE_TILES : RC_MAX_SPRITE_TILES;
+    out->bg_palettes     = rc_dmg() ? RC_DMG_BG_PALETTES : RC_BG_PALETTES;
+    out->sprite_palettes = rc_dmg() ? RC_DMG_SPRITE_PALETTES : RC_SPRITE_PALETTES;
+    out->screen_colors   = rc_dmg() ? RC_DMG_MAX_SCREEN_COLORS : RC_MAX_SCREEN_COLORS;
+}
+
+/* A DMG cell is the tile index alone: the attribute byte is in the VRAM bank a
+ * DMG game cannot see, so it is dropped as the cell is written. */
+static rc_map_entry mask_entry(rc_map_entry e)
+{
+    if (rc_dmg()) e.attr = 0;
+    return e;
+}
+
+/* A DMG sprite keeps its flips, RC_SPRITE_BEHIND and one palette bit. */
+static uint8_t mask_attr(uint8_t attr)
+{
+    return rc_dmg() ? (uint8_t)(attr & ~(uint8_t)(RC_SPRITE_SLOT1 | 0x06)) : attr;
+}
+
 void rc__display_reset(void)
 {
     int g, s;
@@ -60,30 +92,44 @@ void rc__display_reset(void)
     memset(g_line_order, 0, sizeof g_line_order);
     memset(g_dropped_lines, 0, sizeof g_dropped_lines);
     g_colors_shown = 0;
-    rc__display_compose();      /* start from a black picture */
+    rc__dmg_apply();            /* DMG mode: the shades reach the palettes */
+    rc__display_compose();      /* start from the power-on picture */
     g_colors_shown = 0;
 }
 
 /* --- Palettes ------------------------------------------------------------ */
 
-void rc_bg_palette(int palette, const rc_color colors[RC_BG_PALETTE_COLORS])
+void rc__display_bg_colors(int palette, const rc_color *colors)
 {
     int i;
     if (palette < 0 || palette >= RC_BG_PALETTES || !colors) return;
     for (i = 0; i < RC_BG_PALETTE_COLORS; i++) g_bg_pal[palette][i] = colors[i] & 0x7FFF;
 }
 
-void rc_sprite_palette(int palette, const rc_color colors[RC_SPRITE_PALETTE_COLORS])
+void rc__display_sprite_colors(int palette, const rc_color *colors)
 {
     int i;
     if (palette < 0 || palette >= RC_SPRITE_PALETTES || !colors) return;
     for (i = 0; i < RC_SPRITE_PALETTE_COLORS; i++) g_spr_pal[palette][i] = colors[i] & 0x7FFF;
 }
 
+/* A DMG game names no colors: it sets shades and the scheme supplies the rest. */
+void rc_bg_palette(int palette, const rc_color colors[RC_BG_PALETTE_COLORS])
+{
+    if (rc_dmg()) return;
+    rc__display_bg_colors(palette, colors);
+}
+
+void rc_sprite_palette(int palette, const rc_color colors[RC_SPRITE_PALETTE_COLORS])
+{
+    if (rc_dmg()) return;
+    rc__display_sprite_colors(palette, colors);
+}
+
 void rc_palette_load(const rc_palette_data *data)
 {
     int i, n;
-    if (!data) return;
+    if (rc_dmg() || !data) return;
     if (data->bg) {
         n = data->bg_count > RC_BG_PALETTES ? RC_BG_PALETTES : data->bg_count;
         for (i = 0; i < n; i++) rc_bg_palette(i, data->bg + i * RC_BG_PALETTE_COLORS);
@@ -108,11 +154,11 @@ int rc_banks_setup(const int *sizes, int count)
         for (s = 0; s < RC_BIND_SLOTS; s++) { g_slots[g][s].bank = RC_NO_BANK; g_slots[g][s].first = 0; }
 
     if (!sizes || count <= 0) return 0;
-    if (count > RC_MAX_BANKS) count = RC_MAX_BANKS;
+    if (count > max_banks()) count = max_banks();
 
     for (i = 0; i < count; i++) {
         int size = sizes[i] < 0 ? 0 : sizes[i];
-        if (size > RC_MAX_TILES - used) size = RC_MAX_TILES - used;
+        if (size > max_tiles() - used) size = max_tiles() - used;
         g_banks[i].first = used;
         g_banks[i].size = size;
         used += size;
@@ -150,7 +196,7 @@ void rc_bank_clear(int bank)
 
 static void bind(int group, int slot, int bank, int first)
 {
-    if (slot < 0 || slot >= RC_BIND_SLOTS) return;
+    if (slot < 0 || slot >= bind_slots()) return;
     if (first < 0 || first >= rc_bank_size(bank)) {
         g_slots[group][slot].bank = RC_NO_BANK;
         g_slots[group][slot].first = 0;
@@ -180,7 +226,7 @@ static bool cell_ok(int x, int y) { return x >= 0 && x < RC_MAP_SIZE && y >= 0 &
 
 void rc_map_set(int layer, int x, int y, rc_map_entry entry)
 {
-    if (layer_ok(layer) && cell_ok(x, y)) g_maps[layer][y][x] = entry;
+    if (layer_ok(layer) && cell_ok(x, y)) g_maps[layer][y][x] = mask_entry(entry);
 }
 
 rc_map_entry rc_map_get(int layer, int x, int y)
@@ -193,6 +239,7 @@ void rc_map_fill(int layer, rc_map_entry entry)
 {
     int x, y;
     if (!layer_ok(layer)) return;
+    entry = mask_entry(entry);
     for (y = 0; y < RC_MAP_SIZE; y++)
         for (x = 0; x < RC_MAP_SIZE; x++) g_maps[layer][y][x] = entry;
 }
@@ -236,7 +283,7 @@ void rc_sprite_set(int sprite, int x, int y, uint8_t tile, uint8_t attr)
     g_sprites[sprite].x = (int16_t)clamp16(x);
     g_sprites[sprite].y = (int16_t)clamp16(y);
     g_sprites[sprite].tile = tile;
-    g_sprites[sprite].attr = attr;
+    g_sprites[sprite].attr = mask_attr(attr);
     g_sprites[sprite].visible = true;
 }
 
@@ -248,7 +295,7 @@ void rc_sprite_move(int sprite, int x, int y)
 }
 
 void rc_sprite_tile(int sprite, uint8_t tile) { if (sprite_ok(sprite)) g_sprites[sprite].tile = tile; }
-void rc_sprite_attr(int sprite, uint8_t attr) { if (sprite_ok(sprite)) g_sprites[sprite].attr = attr; }
+void rc_sprite_attr(int sprite, uint8_t attr) { if (sprite_ok(sprite)) g_sprites[sprite].attr = mask_attr(attr); }
 void rc_sprite_show(int sprite, bool show)    { if (sprite_ok(sprite)) g_sprites[sprite].visible = show; }
 
 void rc_sprites_hide_all(void)
@@ -375,7 +422,7 @@ static int count_reachable(int group)
     static bool seen[RC_MAX_TILES];
     int s, t, n = 0;
     memset(seen, 0, sizeof seen);
-    for (s = 0; s < RC_BIND_SLOTS; s++) {
+    for (s = 0; s < bind_slots(); s++) {
         const slot_t *b = &g_slots[group][s];
         if (b->bank == RC_NO_BANK) continue;
         for (t = 0; t < RC_SLOT_TILES && b->first + t < g_banks[b->bank].size; t++) {

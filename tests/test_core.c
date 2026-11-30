@@ -136,6 +136,26 @@ int main(void)
     rc_step();
     CHECK_EQ(rc_frame_count(), 1);      /* the console is still running */
 
+    GROUP("a color game is not a DMG game");
+    rc_reset();
+    CHECK(!rc_dmg());                   /* this program was built without RC_DMG */
+    CHECK_EQ(RC_MAX_TILES, 768);
+    CHECK_EQ(RC_BIND_SLOTS, 2);
+    CHECK_EQ(RC_BG_PALETTES, 8);
+    CHECK_EQ(RC_SPRITE_PALETTES, 8);
+    CHECK_EQ(RC_MAX_SCREEN_COLORS, 56);
+    rc_bg_palette(0, bg);               /* the colors are this game's to set */
+    rc_dmg_bg_shades(3, 3, 3, 3);       /* and shades do nothing for it */
+    rc_dmg_sprite_shades(0, 1, 1, 1);
+    rc_step();
+    CHECK_COLOR(PIXEL(0, 0), bg[0]);    /* no tiles: pixel value 0, palette 0 */
+    entry.tile = 0;                     /* and its map keeps its attributes */
+    entry.attr = RC_FLIP_X | RC_MAP_PRIORITY;
+    rc_map_set(RC_LAYER_BG, 0, 0, entry);
+    CHECK_EQ(rc_map_get(RC_LAYER_BG, 0, 0).attr, RC_FLIP_X | RC_MAP_PRIORITY);
+    entry.attr = 0;
+    rc_map_fill(RC_LAYER_BG, entry);
+
     GROUP("without RC_DEBUG nothing is counted or warned");
     rc_bg_palette(99, bg);              /* out of range: silent in this build */
     USAGE(u);

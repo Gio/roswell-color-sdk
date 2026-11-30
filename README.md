@@ -3,6 +3,9 @@
 **Roswell Color** is a fantasy console with similar display, audio, and control limits to the Game Boy Color.
 Games are written in C99 and compiled to WASM with Emscripten.
 
+A game can also be built as a **DMG** game, held to the older machine inside the console: half the video
+memory, one background palette, two sprite palettes, and shades in place of colors.
+
 It is not a proper emulator: there are no registers or memory maps to poke. Games call a small, retained-mode C API
 (`rc_dev.h`) that enforces the hardware's limits and reproduces its quirks: 10 sprites per scanline, 4-color tiles,
 a 4-channel sound chip with sweeps, envelopes and an LFSR noise channel.
@@ -23,6 +26,7 @@ The SDK ships with an art editor and an audio editor that export assets straight
 | **Random** | A seedable PCG generator, seeds taken from the computer clock, unbiased ranges |
 | **Controls** | D-pad + A, B, C, Start. Two keyboard layouts and up to 4 gamepads, merged into one controller |
 | **Testing** | Headless mode (browser or Node.js), frame stepping, input feeding, pixel and audio readback. The SDK's own suite runs with `make test` |
+| **DMG mode** | An `RC_DMG` build holds a game to 384 tiles, one background palette and two sprite palettes, writing shade selectors that the console's color scheme turns into colors |
 | **Debug** | `RC_DEBUG` build with per-line limit warnings, an on-screen usage panel and inspection functions |
 
 ### Design rules
@@ -85,7 +89,8 @@ it. It covers:
 10. Controls
 11. Asset data formats
 12. Random numbers
-13. Debug
+13. DMG mode
+14. Debug
 
 The editors are documented in [`tools/README.md`](tools/README.md).
 
@@ -161,12 +166,13 @@ make test                         # build and run every test program under node
 node build/test/test_sprites.js   # run just one, after a make test
 ```
 
-Nine headless C programs under [`tests/`](tests/README.md) drive the console with `rc_step()` and check the
+Ten headless C programs under [`tests/`](tests/README.md) drive the console with `rc_step()` and check the
 pixels, audio samples, channel state, input state and usage counters against the behaviour `rc_dev.h`
 documents — the clamping and partial-copy rules, the 10-sprites-per-line drop order, sprite priority, the
 opposite-direction input rule, note timing in samples, and the music player's frame timing. Each program
-prints its own tally, and `make test` stops at the first one that fails. `test_debug.c` is the one built
-with `RC_DEBUG`, so it can check the warnings and the debug API themselves.
+prints its own tally, and `make test` stops at the first one that fails. Two are built with a flag of their
+own: `test_debug.c` with `RC_DEBUG`, so it can check the warnings and the debug API themselves, and
+`test_dmg.c` with `RC_DMG`.
 
 ### SDK layout
 
@@ -190,7 +196,7 @@ rcsdk-v1.0.0/
 | Path | Contents |
 | --- | --- |
 | `inc/rc_dev.h` | Public API and reference |
-| `src/` | SDK source: `core.c`, `display.c`, `audio.c`, `input.c`, `rng.c`, `platform.c` |
+| `src/` | SDK source: `core.c`, `display.c`, `dmg.c`, `audio.c`, `input.c`, `rng.c`, `platform.c` |
 | `tools/` | Art and audio editors |
 | `tests/` | Test programs, run with `make test` ([`tests/README.md`](tests/README.md)) |
 | `vendor/`, `lib/`, `build/` | raylib source, built libraries and intermediate files (generated, not tracked) |

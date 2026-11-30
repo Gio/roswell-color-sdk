@@ -24,6 +24,7 @@ static uint64_t    g_last_dropped;
 
 void rc_reset(void)
 {
+    rc__dmg_reset();            /* before the display, which applies the shades */
     rc__display_reset();
     rc__audio_reset();
     rc__input_reset();
@@ -51,6 +52,20 @@ void rc_init_headless(void)
 {
     if (!g_windowed) g_headless = true;
     rc_reset();
+}
+
+/* The same two, for a game built with RC_DMG. The mode is set first so that the
+ * reset inside starts the console with the scheme's shades, not black. */
+void rc_dmg_init(const char *title)
+{
+    rc__dmg_mode_set();
+    rc_init(title);
+}
+
+void rc_dmg_init_headless(void)
+{
+    rc__dmg_mode_set();
+    rc_init_headless();
 }
 
 void rc__frame_begin(void)
@@ -174,23 +189,25 @@ static int write_report(char *out, int size)
 {
     rc_usage u;
     rc_input_info in;
+    rc__limits lim;
     char buttons[32];
     int ch, n = 0;
 
     rc__dbg_usage(&u);
     rc__dbg_input(&in);
+    rc__display_limits(&lim);
     input_text(buttons, sizeof buttons, in.held);
 
 #define ADD(...) do { if (n < size) n += snprintf(out + n, (size_t)(size - n), __VA_ARGS__); } while (0)
-    ADD("frame %u\n", (unsigned)g_frames);
-    ADD("banks    %4d/%d\n", u.banks, RC_MAX_BANKS);
-    ADD("tiles    %4d/%d loaded, %d reserved\n", u.tiles_loaded, RC_MAX_TILES, u.tiles_reserved);
-    ADD("bg tiles %4d/%d\n", u.bg_tiles_bound, RC_MAX_BG_TILES);
-    ADD("spr tiles%4d/%d\n", u.sprite_tiles_bound, RC_MAX_SPRITE_TILES);
+    ADD("frame %u%s\n", (unsigned)g_frames, rc_dmg() ? "  DMG" : "");
+    ADD("banks    %4d/%d\n", u.banks, lim.banks);
+    ADD("tiles    %4d/%d loaded, %d reserved\n", u.tiles_loaded, lim.tiles, u.tiles_reserved);
+    ADD("bg tiles %4d/%d\n", u.bg_tiles_bound, lim.bg_tiles);
+    ADD("spr tiles%4d/%d\n", u.sprite_tiles_bound, lim.sprite_tiles);
     ADD("sprites  %4d/%d\n", u.sprites_visible, RC_MAX_SPRITES);
     ADD("per line %4d/%d (line %d)\n", u.busiest_line_sprites, RC_MAX_SPRITES_PER_LINE, u.busiest_line);
     ADD("dropped  %4d\n", u.sprites_dropped);
-    ADD("colors   %4d/%d\n", u.palette_colors_shown, RC_MAX_SCREEN_COLORS);
+    ADD("colors   %4d/%d\n", u.palette_colors_shown, lim.screen_colors);
     ADD("warnings %4u\n", (unsigned)u.warnings);
     for (ch = 0; ch < RC_AUDIO_CHANNELS; ch++) {
         rc_channel_info c;

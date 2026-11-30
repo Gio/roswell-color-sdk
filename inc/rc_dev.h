@@ -20,7 +20,8 @@
  *   10. Controls
  *   11. Asset data formats
  *   12. Random numbers
- *   13. Debug
+ *   13. DMG mode
+ *   14. Debug
  *
  * ---------------------------------------------------------------------------
  * 1. QUICK START
@@ -79,7 +80,7 @@
  *   - A block that only partly fits (tiles into a bank, a map onto a layer)
  *     copies the part that fits.
  * With RC_DEBUG defined, each of these also prints a warning naming your source
- * file and line. See section 13.
+ * file and line. See section 14.
  *
  * Coordinates. The screen origin (0,0) is the top-left pixel. X grows right and
  * Y grows down.
@@ -154,6 +155,41 @@ extern "C" {
 /* Controls */
 #define RC_BUTTON_COUNT              8
 
+/* DMG mode (section 13): what a DMG game reaches of the same machine.
+ * 384 tiles of data (6 KB) plus two 32x32 maps of tile indexes alone (2 KB)
+ * is 8 KB, which is one of the console's two VRAM banks. */
+#define RC_DMG_MAX_TILES           384
+#define RC_DMG_MAX_BANKS           384
+#define RC_DMG_BIND_SLOTS            1  /* slot 1 is the second VRAM bank */
+#define RC_DMG_MAX_BG_TILES        256
+#define RC_DMG_MAX_SPRITE_TILES    256
+#define RC_DMG_BG_PALETTES           1  /* BGP */
+#define RC_DMG_SPRITE_PALETTES       2  /* OBP0 and OBP1 */
+#define RC_DMG_MAX_SCREEN_COLORS    10  /* 4 background + 3 + 3 sprite */
+#define RC_DMG_SHADES                4  /* shade selectors 0..3 */
+
+/* In a DMG build the shared names take the DMG values, so game code that
+ * sizes its own arrays from RC_MAX_TILES and its like ports between the two
+ * kinds of game unchanged. */
+#ifdef RC_DMG
+#undef  RC_MAX_TILES
+#undef  RC_MAX_BANKS
+#undef  RC_BIND_SLOTS
+#undef  RC_MAX_BG_TILES
+#undef  RC_MAX_SPRITE_TILES
+#undef  RC_BG_PALETTES
+#undef  RC_SPRITE_PALETTES
+#undef  RC_MAX_SCREEN_COLORS
+#define RC_MAX_TILES         RC_DMG_MAX_TILES
+#define RC_MAX_BANKS         RC_DMG_MAX_BANKS
+#define RC_BIND_SLOTS        RC_DMG_BIND_SLOTS
+#define RC_MAX_BG_TILES      RC_DMG_MAX_BG_TILES
+#define RC_MAX_SPRITE_TILES  RC_DMG_MAX_SPRITE_TILES
+#define RC_BG_PALETTES       RC_DMG_BG_PALETTES
+#define RC_SPRITE_PALETTES   RC_DMG_SPRITE_PALETTES
+#define RC_MAX_SCREEN_COLORS RC_DMG_MAX_SCREEN_COLORS
+#endif
+
 
 /* ---------------------------------------------------------------------------
  * 4. CONSOLE LIFECYCLE AND THE FRAME
@@ -206,7 +242,8 @@ void rc_init_headless(void);
  *   sprite size 8x8; all channels stopped and panned to both sides; master
  *   volume 7 on both sides; Wave RAM zeroed; no music; no inputs held; input
  *   feed off; frame counter 0; the generator seeded with RC_SEED_DEFAULT;
- *   debug counters cleared. */
+ *   the DMG shade selectors back to 0,1,2,3; debug counters cleared.
+ * The color scheme is the player's, not the game's, and is kept. */
 void rc_reset(void);
 
 /* Runs the game loop, calling frame(user) 60 times per second.
@@ -243,11 +280,14 @@ typedef uint16_t rc_color;
 #define RC_COLOR_G(c) (((c) >> 5) & 31)
 #define RC_COLOR_B(c) (((c) >> 10) & 31)
 
-/* Sets background palette 0..7 from 4 colors. Pixel values 0..3 use colors[0..3]. */
+/* Sets background palette 0..RC_BG_PALETTES-1 from 4 colors. Pixel values 0..3
+ * use colors[0..3]. A DMG game names no colors of its own, so this does
+ * nothing in a DMG build: set shades instead (section 13). */
 void rc_bg_palette(int palette, const rc_color colors[RC_BG_PALETTE_COLORS]);
 
-/* Sets sprite palette 0..7 from 3 colors. Sprite pixel values 1..3 use
- * colors[0..2]. Pixel value 0 is always transparent and has no color. */
+/* Sets sprite palette 0..RC_SPRITE_PALETTES-1 from 3 colors. Sprite pixel
+ * values 1..3 use colors[0..2]. Pixel value 0 is always transparent and has no
+ * color. Does nothing in a DMG build (section 13). */
 void rc_sprite_palette(int palette, const rc_color colors[RC_SPRITE_PALETTE_COLORS]);
 
 
@@ -322,6 +362,10 @@ void rc_sprite_bind(int slot, int bank, int first);
  *   RC_FLIP_X          mirror horizontally
  *   RC_FLIP_Y          mirror vertically
  *   RC_MAP_PRIORITY    this tile's pixel values 1..3 draw over all sprites
+ *
+ * In a DMG build the attribute byte does not exist. It is cleared as the cell
+ * is written, so none of the bits above have any effect and rc_map_get() reads
+ * back attr 0. See section 13.
  * ------------------------------------------------------------------------- */
 
 enum { RC_LAYER_BG = 0, RC_LAYER_WINDOW = 1 };
@@ -401,6 +445,11 @@ void rc_window_show(bool show);
  *   RC_SPRITE_SLOT1       use slot 1 (default slot 0)
  *   RC_FLIP_X, RC_FLIP_Y  mirror the sprite
  *   RC_SPRITE_BEHIND      background pixel values 1..3 draw over this sprite
+ *
+ * In a DMG build a sprite keeps its flips and RC_SPRITE_BEHIND, but there is no
+ * second bank and only two palettes, so RC_SPRITE_SLOT1 is dropped as the
+ * sprite is written and the palette keeps its low bit alone: palette 5 becomes
+ * palette 1. See section 13.
  *
  * In 8x16 mode a sprite uses two consecutive tiles. Bit 0 of its tile index is
  * ignored: the top half uses (tile & 0xFE) and the bottom half (tile | 0x01).
@@ -740,7 +789,117 @@ int rc_random_range(int lo, int hi);
 
 
 /* ---------------------------------------------------------------------------
- * 13. DEBUG
+ * 13. DMG MODE
+ * ---------------------------------------------------------------------------
+ *
+ * The console runs two kinds of game. A color game uses everything above. A DMG
+ * game is held to the older machine inside this one: half the video memory, one
+ * background palette, two sprite palettes, and no color of its own.
+ *
+ * Turn it on with one line BEFORE including this header, as with RC_DEBUG:
+ *
+ *     #define RC_DMG
+ *     #include "rc_dev.h"
+ *
+ * Define it for every file of the program rather than one of them; -DRC_DMG in
+ * the compiler flags is the safe way, since files built the two ways would size
+ * their arrays differently. The library is built once and serves both kinds of
+ * game, so there is no second archive to link.
+ *
+ * What a DMG game gets:
+ *   - RC_MAX_TILES and RC_MAX_BANKS 384. Tiles past the 384th do not exist.
+ *   - RC_BIND_SLOTS 1. Slot 1 is the console's second VRAM bank, which a DMG
+ *     game cannot see, so rc_bg_bind(1, ...) and rc_sprite_bind(1, ...) do
+ *     nothing and RC_MAP_SLOT1 and RC_SPRITE_SLOT1 have no effect.
+ *   - One background palette and two sprite palettes.
+ *   - No map attributes. rc_map_set(), rc_map_fill() and rc_map_load() store the
+ *     tile index and clear the attribute byte, so a cell is one byte as it is on
+ *     the hardware and rc_map_get() reads back attr 0. The background and the
+ *     window have no per-tile palette, flip or priority. Sprites keep their
+ *     flips, RC_SPRITE_BEHIND and one palette bit.
+ *   - Everything else is unchanged: both layers, the window, 40 sprites, 10 per
+ *     scanline, the same drawing and priority rules, and all four audio
+ *     channels.
+ *
+ * Shades, not colors. A DMG game never names a color. It writes four shade
+ * selectors, 0..3, for the background and three for each sprite palette, and the
+ * console decides what a shade looks like:
+ *
+ *     rc_dmg_bg_shades(0, 1, 2, 3);   // the plain ramp, and the power-on value
+ *     rc_dmg_bg_shades(0, 0, 0, 0);   // every background pixel the lightest
+ *
+ * That second line is how a DMG game fades: it rewrites the selectors, never the
+ * colors. rc_bg_palette(), rc_sprite_palette() and rc_palette_load() do nothing
+ * in a DMG build, and a debug build says so.
+ *
+ * Color schemes. A scheme turns shades into colors. A DMG game always starts in
+ * RC_DMG_GREEN, the green LCD; which scheme to use is the player's choice and
+ * the console's business, not the game's. A scheme gives the background and each
+ * sprite palette a ramp of its own, so up to 10 colors can be on screen (4 + 3 +
+ * 3) while the game still only ever writes shades 0..3.
+ * ------------------------------------------------------------------------- */
+
+/* The schemes a shade can be mapped through. */
+enum {
+    RC_DMG_GREEN = 0,   /* the green LCD; where a DMG game starts */
+    RC_DMG_GREY,        /* shade 0 white, shade 3 black */
+    RC_DMG_SCHEMES
+};
+
+/* Starts the console as a DMG game, otherwise exactly as rc_init() and
+ * rc_init_headless() do. In a DMG build those two names come here, so a game
+ * calls them as usual and never names these. */
+void rc_dmg_init(const char *title);
+void rc_dmg_init_headless(void);
+
+/* True once a DMG game has started the console. */
+bool rc_dmg(void);
+
+/* Sets the four background shade selectors. Pixel value 0 takes s0, 1 takes s1,
+ * and so on. Each selector is clamped to 0..3. Does nothing outside DMG mode. */
+void rc_dmg_bg_shades(int s0, int s1, int s2, int s3);
+
+/* Sets the three shade selectors of sprite palette 0 or 1. Sprite pixel values
+ * 1..3 take s1..s3; value 0 stays transparent. Each selector is clamped to
+ * 0..3. Does nothing outside DMG mode. */
+void rc_dmg_sprite_shades(int palette, int s1, int s2, int s3);
+
+/* The scheme the console is set to, and the scheme to set it to. */
+int  rc_dmg_scheme(void);
+void rc_dmg_scheme_set(int scheme);
+
+/* Writes the 4 colors of one of a scheme's ramps: which is 0 for the background,
+ * 1 for sprite palette 0 and 2 for sprite palette 1. Writes nothing if the
+ * scheme, the ramp or out is out of range. For showing the player the scheme. */
+void rc_dmg_scheme_colors(int scheme, int which, rc_color out[RC_DMG_SHADES]);
+
+/* Picks the init a build asks for. In a DMG build rc_init() and
+ * rc_init_headless() are redirected here. */
+static inline void rc__init_mode(const char *title)
+{
+#ifdef RC_DMG
+    (rc_dmg_init)(title);
+#else
+    (rc_init)(title);
+#endif
+}
+static inline void rc__init_mode_headless(void)
+{
+#ifdef RC_DMG
+    (rc_dmg_init_headless)();
+#else
+    (rc_init_headless)();
+#endif
+}
+
+#if defined(RC_DMG) && !defined(RC_DEBUG)
+#define rc_init(...)        rc__init_mode(__VA_ARGS__)
+#define rc_init_headless()  rc__init_mode_headless()
+#endif
+
+
+/* ---------------------------------------------------------------------------
+ * 14. DEBUG
  * ---------------------------------------------------------------------------
  *
  * Turn debug on with one line BEFORE including this header:
@@ -879,22 +1038,49 @@ static inline void rc_debug_print(void) { rc__dbg_print(); }
 #define RC__BANK(b) \
     RC__WARN_IF((b) < 0 || (b) >= (rc_bank_count)(), "bank %d doesn't exist (%d banks set up)", (b), (rc_bank_count)())
 
+/* What one build has and the other does not (section 13). */
+#ifdef RC_DMG
+#define RC__DMG_ONLY(name)      ((void)0)
+#define RC__DMG_NO_COLOR(name) \
+    RC__WARN_IF(1, "%s does nothing in a DMG build; set shades instead", name)
+#define RC__DMG_ATTR(a) \
+    RC__WARN_IF((a) != 0, "map attribute 0x%02X is ignored in a DMG build", (unsigned)(a))
+#define RC__DMG_SPRITE_ATTR(a) \
+    RC__WARN_IF((a) & 0x0E, "sprite attribute bits 0x%02X don't exist in a DMG build", (unsigned)((a) & 0x0E))
+#define RC__DMG_MAP_ATTRS(m) do { \
+        int rc__i, rc__n = (m)->width * (m)->height, rc__any = 0; \
+        if ((m)->entries) for (rc__i = 0; rc__i < rc__n; rc__i++) \
+            if ((m)->entries[rc__i].attr) { rc__any = 1; break; } \
+        RC__WARN_IF(rc__any, "map data carries attributes, which a DMG build ignores"); \
+    } while (0)
+#else
+#define RC__DMG_ONLY(name) \
+    RC__WARN_IF(1, "%s does nothing outside a DMG build", name)
+#define RC__DMG_NO_COLOR(name)  ((void)0)
+#define RC__DMG_ATTR(a)         ((void)0)
+#define RC__DMG_SPRITE_ATTR(a)  ((void)0)
+#define RC__DMG_MAP_ATTRS(m)    ((void)0)
+#endif
+
 static inline void rc__d_colors(const char *file, int line, const rc_color *c, int n) {
     int i;
     RC__WARN_IF(!c, "palette colors are NULL");
     if (c) for (i = 0; i < n; i++) RC__WARN_IF(c[i] > 0x7FFF, "color 0x%04X uses bit 15, which is ignored", c[i]);
 }
 static inline void rc__d_bg_palette(const char *file, int line, int p, const rc_color *c) {
+    RC__DMG_NO_COLOR("rc_bg_palette");
     RC__RANGE("background palette", p, 0, RC_BG_PALETTES - 1);
     rc__d_colors(file, line, c, RC_BG_PALETTE_COLORS);
     (rc_bg_palette)(p, c);
 }
 static inline void rc__d_sprite_palette(const char *file, int line, int p, const rc_color *c) {
+    RC__DMG_NO_COLOR("rc_sprite_palette");
     RC__RANGE("sprite palette", p, 0, RC_SPRITE_PALETTES - 1);
     rc__d_colors(file, line, c, RC_SPRITE_PALETTE_COLORS);
     (rc_sprite_palette)(p, c);
 }
 static inline void rc__d_palette_load(const char *file, int line, const rc_palette_data *d) {
+    RC__DMG_NO_COLOR("rc_palette_load");
     RC__WARN_IF(!d, "palette data is NULL");
     if (d) {
         RC__RANGE("background palette count", d->bg_count, 0, RC_BG_PALETTES);
@@ -946,6 +1132,7 @@ static inline void rc__d_sprite_bind(const char *file, int line, int slot, int b
     (rc_sprite_bind)(slot, bank, first);
 }
 static inline void rc__d_map_set(const char *file, int line, int layer, int x, int y, rc_map_entry e) {
+    RC__DMG_ATTR(e.attr);
     RC__RANGE("layer", layer, 0, 1);
     RC__RANGE("map x", x, 0, RC_MAP_SIZE - 1);
     RC__RANGE("map y", y, 0, RC_MAP_SIZE - 1);
@@ -958,6 +1145,7 @@ static inline rc_map_entry rc__d_map_get(const char *file, int line, int layer, 
     return (rc_map_get)(layer, x, y);
 }
 static inline void rc__d_map_fill(const char *file, int line, int layer, rc_map_entry e) {
+    RC__DMG_ATTR(e.attr);
     RC__RANGE("layer", layer, 0, 1);
     (rc_map_fill)(layer, e);
 }
@@ -967,6 +1155,7 @@ static inline void rc__d_map_load(const char *file, int line, int layer, int x, 
     if (m) {
         RC__RANGE("map width", m->width, 1, RC_MAP_SIZE);
         RC__RANGE("map height", m->height, 1, RC_MAP_SIZE);
+        RC__DMG_MAP_ATTRS(m);
         RC__WARN_IF(x < 0 || y < 0 || x + m->width > RC_MAP_SIZE || y + m->height > RC_MAP_SIZE,
                     "%dx%d map at (%d,%d) doesn't fit; outside cells are not copied", m->width, m->height, x, y);
     }
@@ -982,6 +1171,7 @@ static inline void rc__d_sprite_size(const char *file, int line, int s) {
     (rc_sprite_size)(s);
 }
 static inline void rc__d_sprite_set(const char *file, int line, int i, int x, int y, uint8_t t, uint8_t a) {
+    RC__DMG_SPRITE_ATTR(a);
     RC__RANGE("sprite", i, 0, RC_MAX_SPRITES - 1);
     RC__RANGE("sprite x", x, -32768, 32767);
     RC__RANGE("sprite y", y, -32768, 32767);
@@ -998,6 +1188,7 @@ static inline void rc__d_sprite_tile(const char *file, int line, int i, uint8_t 
     (rc_sprite_tile)(i, t);
 }
 static inline void rc__d_sprite_attr(const char *file, int line, int i, uint8_t a) {
+    RC__DMG_SPRITE_ATTR(a);
     RC__RANGE("sprite", i, 0, RC_MAX_SPRITES - 1);
     (rc_sprite_attr)(i, a);
 }
@@ -1083,8 +1274,27 @@ static inline int rc__d_random_range(const char *file, int line, int lo, int hi)
     RC__WARN_IF(hi < lo, "random range %d..%d is empty; it returns %d", lo, hi, lo);
     return (rc_random_range)(lo, hi);
 }
-static inline void rc__d_init(const char *title)  { (rc_init)(title); rc__dbg_enable(); }
-static inline void rc__d_init_headless(void)      { (rc_init_headless)(); rc__dbg_enable(); }
+static inline void rc__d_shade(const char *file, int line, int s) {
+    RC__RANGE("shade", s, 0, RC_DMG_SHADES - 1);
+}
+static inline void rc__d_dmg_bg_shades(const char *file, int line, int s0, int s1, int s2, int s3) {
+    RC__DMG_ONLY("rc_dmg_bg_shades");
+    rc__d_shade(file, line, s0); rc__d_shade(file, line, s1);
+    rc__d_shade(file, line, s2); rc__d_shade(file, line, s3);
+    (rc_dmg_bg_shades)(s0, s1, s2, s3);
+}
+static inline void rc__d_dmg_sprite_shades(const char *file, int line, int p, int s1, int s2, int s3) {
+    RC__DMG_ONLY("rc_dmg_sprite_shades");
+    RC__RANGE("sprite palette", p, 0, RC_SPRITE_PALETTES - 1);
+    rc__d_shade(file, line, s1); rc__d_shade(file, line, s2); rc__d_shade(file, line, s3);
+    (rc_dmg_sprite_shades)(p, s1, s2, s3);
+}
+static inline void rc__d_dmg_scheme_set(const char *file, int line, int s) {
+    RC__RANGE("color scheme", s, 0, RC_DMG_SCHEMES - 1);
+    (rc_dmg_scheme_set)(s);
+}
+static inline void rc__d_init(const char *title)  { rc__init_mode(title); rc__dbg_enable(); }
+static inline void rc__d_init_headless(void)      { rc__init_mode_headless(); rc__dbg_enable(); }
 static inline void rc__d_reset(void)              { (rc_reset)(); rc__dbg_enable(); }
 
 /* These are variadic so that compound literals with commas pass through. */
@@ -1123,6 +1333,9 @@ static inline void rc__d_reset(void)              { (rc_reset)(); rc__dbg_enable
 #define rc_input_feed(...)      rc__d_input_feed(__FILE__, __LINE__, __VA_ARGS__)
 #define rc_random_below(...)    rc__d_random_below(__FILE__, __LINE__, __VA_ARGS__)
 #define rc_random_range(...)    rc__d_random_range(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_dmg_bg_shades(...)     rc__d_dmg_bg_shades(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_dmg_sprite_shades(...) rc__d_dmg_sprite_shades(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_dmg_scheme_set(...)    rc__d_dmg_scheme_set(__FILE__, __LINE__, __VA_ARGS__)
 
 #else /* !RC_DEBUG: the debug API compiles to nothing and reports zeros. */
 

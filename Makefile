@@ -85,13 +85,14 @@ RAYLIB_HEADER = $(rayINC)/raylib.h
 # Objects
 OBJS = $(objDir)/core.o     \
        $(objDir)/display.o  \
+       $(objDir)/dmg.o      \
        $(objDir)/input.o    \
        $(objDir)/audio.o    \
        $(objDir)/rng.o      \
        $(objDir)/platform.o
 
 # Tests
-TESTS   = core rng tiles map sprites audio music input debug
+TESTS   = core rng tiles map sprites audio music input dmg debug
 TEST_JS = $(TESTS:%=$(testTMP)/test_%.js)
 
 # Outputs
@@ -113,6 +114,7 @@ $(testTMP)/test_%.js: $(testDir)/test_%.c $(testDir)/rctest.h $(TMP_LIB) $(RAYLI
 » @mkdir -p $(dir $@)
 » $(CC) $(CFLAGS) $(TESTFLAGS) -I$(incDir) -I$(rayINC) -o $@ $< $(TMP_LIB) $(RAYLIB_LIB) $(TESTLIBS)
 
+$(testTMP)/test_dmg.js:   TESTFLAGS = -DRC_DMG
 $(testTMP)/test_debug.js: TESTFLAGS = -DRC_DEBUG
 
 

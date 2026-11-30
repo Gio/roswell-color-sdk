@@ -26,6 +26,7 @@ music player's frame timing.
 | `test_sprites.c` | The sprite table, transparency, flips, partly off-screen sprites, overlap order, the 10-per-line limit and its drop reporting, 8x16 mode, priority, and colors on screen |
 | `test_audio.c` | All four channels: clamping, pitch in Hz, length, envelopes, the sweep (including the overflow that ends a note), panning, master volume, mixing, the DC filter, Wave RAM and the noise LFSR |
 | `test_music.c` | Event timing frame by frame, looping and ending, sharing channels with sound effects, wave events, and music data that cannot play |
+| `test_dmg.c` | DMG mode: the smaller pool, the single slot, the attribute byte being dropped, shades against colors, the color schemes, and what a reset keeps |
 | `test_input.c` | `rc_held`/`pressed`/`released`, the input feed, masks, and the opposite-direction rule in all of its cases |
 | `test_debug.c` | The `RC_DEBUG` build itself: the checked calls still do the work, warnings are counted per occurrence and printed once per source line, the `rc_debug_*` functions return real data, and a reset clears the counters |
 
@@ -41,7 +42,8 @@ The tests are built **without** `RC_DEBUG`, the way a released game is, so they 
 rather than the checked wrappers. That leaves the public `rc_debug_*` functions reporting zeros, so the
 harness reads the library side (`rc__dbg_*`) through the `PIXEL`, `USAGE`, `LINE_INFO`, `CHANNEL`,
 `INPUT_INFO`, `DROPPED`, `DROPPED_LINES` and `AUDIO` macros. `test_debug.c` is the exception: the Makefile
-builds it with `-DRC_DEBUG`, and the warnings it prints are what it is checking.
+builds it with `-DRC_DEBUG`, and the warnings it prints are what it is checking. `test_dmg.c` is built with
+`-DRC_DMG` instead, so its limits, its palettes and its map cells are a DMG game's.
 
 `rct_solid_tile()` and `rct_dot_tile()` build the 16-byte tiles the drawing tests need — a tile of one pixel
 value, or a single dot, which is what tells a flip or an off-by-one apart.
