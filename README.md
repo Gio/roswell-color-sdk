@@ -15,7 +15,7 @@ The SDK ships with an art editor and an audio editor that export assets straight
 | --- | --- |
 | **Display** | 160×144 pixels, 60 fps, integer-scaled to the browser window |
 | **Color** | 15-bit RGB, 8 background palettes × 4 colors, 8 sprite palettes × 3 colors (+ transparent), up to 56 colors on screen |
-| **Tiles** | 8×8 tiles at 2 bits per pixel, 1,024 tiles in banks you lay out yourself, 2 bindable slots per layer group |
+| **Tiles** | 8×8 tiles at 2 bits per pixel, 768 tiles (12 KB) in banks you lay out yourself, 2 bindable slots per layer group |
 | **Layers** | A scrolling, wrapping 32×32 background and an opaque window, with per-tile palette, flip and priority |
 | **Sprites** | 40 sprites, 8×8 or 8×16, 10 per scanline, with hardware-accurate overlap and priority rules |
 | **Audio** | 4 channels: pulse with sweep, pulse, 32-sample wave, noise. Stereo panning, master volume, 44.1 kHz output |

@@ -120,8 +120,8 @@ extern "C" {
 /* Tiles */
 #define RC_TILE_PIXELS               8  /* tiles are 8x8 */
 #define RC_TILE_BYTES               16  /* 2 bits per pixel */
-#define RC_MAX_TILES              1024  /* tiles held by all banks together */
-#define RC_MAX_BANKS              1024  /* a bank holds at least one tile */
+#define RC_MAX_TILES               768  /* tiles held by all banks together (12 KB) */
+#define RC_MAX_BANKS               768  /* a bank holds at least one tile */
 #define RC_BIND_SLOTS                2  /* banks selectable per layer group */
 #define RC_SLOT_TILES              256  /* tile indexes per slot */
 #define RC_MAX_BG_TILES            512  /* background + window, at once */
@@ -258,13 +258,15 @@ void rc_sprite_palette(int palette, const rc_color colors[RC_SPRITE_PALETTE_COLO
  *
  * A tile is 8x8 pixels with 4 possible values, stored in 16 bytes (see section
  * 11). Tiles live in BANKS. You choose how many banks there are and how big
- * each one is, up to RC_MAX_TILES (1,024) tiles in total.
+ * each one is, up to RC_MAX_TILES (768) tiles in total.
  *
  * Banks are not drawn directly. The background/window group and the sprite
  * group each have 2 SLOTS. Binding a slot points it at up to 256 consecutive
  * tiles of a bank. A map entry or sprite then picks slot 0 or 1 plus a tile
  * index 0..255. So each group can reach at most 2 * 256 = 512 tiles at once,
- * and it cannot exceed that limit. Both groups may bind the same bank.
+ * and it cannot exceed that limit. Both groups may bind the same bank, which is
+ * also the only way for both to reach 512 at once: 512 + 512 is more than the
+ * 768 tiles that exist, so past 768 the two groups must share tiles.
  *
  * A tile index that lands past the end of its bank, or in an unbound slot,
  * draws as pixel value 0 (background color 0, or transparent for a sprite).
@@ -280,7 +282,7 @@ void rc_sprite_palette(int palette, const rc_color colors[RC_SPRITE_PALETTE_COLO
  * cleared to zero and all slots are unbound.
  * - More than RC_MAX_BANKS banks: the extra banks are not created.
  * - A negative size counts as 0.
- * - When the 1,024-tile pool runs out, that bank is cut to the tiles left and
+ * - When the 768-tile pool runs out, that bank is cut to the tiles left and
  *   later banks get size 0.
  * Returns the number of banks created. Use rc_bank_size() to read actual sizes. */
 int rc_banks_setup(const int *sizes, int count);

@@ -8,7 +8,8 @@ int main(void)
     rc_map_entry entry;
     uint8_t tile[RC_TILE_BYTES], four[4 * RC_TILE_BYTES];
     const int sizes2[2] = { 4, 8 };
-    const int big[2] = { 1000, 100 };
+    const int big[2] = { RC_MAX_TILES - 24, 100 };
+    const int oversize[1] = { RC_MAX_TILES + 100 };
     const int whole_pool[3] = { RC_MAX_TILES, 8, 8 };
     const int negative[2] = { -5, 3 };
     const int one_bank[1] = { 300 };
@@ -38,12 +39,14 @@ int main(void)
     CHECK_EQ(rc_bank_size(0), 0);           /* a negative size counts as 0 */
     CHECK_EQ(rc_bank_size(1), 3);
 
-    GROUP("the 1,024-tile pool");
+    GROUP("the tile pool");
     CHECK_EQ(rc_banks_setup(big, 2), 2);
-    CHECK_EQ(rc_bank_size(0), 1000);
+    CHECK_EQ(rc_bank_size(0), RC_MAX_TILES - 24);
     CHECK_EQ(rc_bank_size(1), 24);          /* cut to the tiles that were left */
     USAGE(u);
     CHECK_EQ(u.tiles_reserved, RC_MAX_TILES);
+    CHECK_EQ(rc_banks_setup(oversize, 1), 1);
+    CHECK_EQ(rc_bank_size(0), RC_MAX_TILES);    /* one bank fills it at most */
     CHECK_EQ(rc_banks_setup(whole_pool, 3), 3);
     CHECK_EQ(rc_bank_size(0), RC_MAX_TILES);
     CHECK_EQ(rc_bank_size(1), 0);           /* and later banks get nothing */

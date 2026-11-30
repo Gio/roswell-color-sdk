@@ -21,7 +21,7 @@ music player's frame timing.
 | --- | --- |
 | `test_core.c` | Lifecycle: the frame counter, `rc_run` in headless mode, what `rc_reset` clears, NULL and out-of-range arguments, and that nothing is counted or warned without `RC_DEBUG` |
 | `test_rng.c` | The generator: the power-on seed, replay from a seed, clock seeds, bounded draws and an even spread |
-| `test_tiles.c` | Bank layout, the 1,024-tile pool, tile loading and clearing, slot binding and reachable-tile counts, palettes and `rc_palette_load` |
+| `test_tiles.c` | Bank layout, the tile pool and what happens when it runs out, tile loading and clearing, slot binding and reachable-tile counts, palettes and `rc_palette_load` |
 | `test_map.c` | Both map layers, `rc_map_set`/`get`/`fill`/`load` with clipping, scroll wrapping, tile flips, the second slot and the window (position, clamping, opacity) |
 | `test_sprites.c` | The sprite table, transparency, flips, partly off-screen sprites, overlap order, the 10-per-line limit and its drop reporting, 8x16 mode, priority, and colors on screen |
 | `test_audio.c` | All four channels: clamping, pitch in Hz, length, envelopes, the sweep (including the overflow that ends a note), panning, master volume, mixing, the DC filter, Wave RAM and the noise LFSR |
