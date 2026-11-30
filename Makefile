@@ -35,8 +35,8 @@
 ##### §1 Setup #####
 ### §1.1 Names
 NAME       = rcsdk
-VERSION    = 0
-SUBVERSION = 3
+VERSION    = 1
+SUBVERSION = 0
 MINVERSION = 0
 DIST_NAME  = $(NAME)-v$(VERSION).$(SUBVERSION).$(MINVERSION)
 

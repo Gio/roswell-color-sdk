@@ -1,9 +1,8 @@
 /*
- * rc_dev.h - Roswell Color SDK, public API (display, audio, controls)
+ * rc_dev.h - Roswell Color SDK public API (v1.0.0)
  *
- * Roswell Color is a fantasy console with the display, audio and control limits
- * of the Game Boy Color. It runs at 60 Hz in a browser. It does not emulate the
- * hardware or its registers: games call the functions below.
+ * Roswell Color is a browser-based fantasy console inspired by the GameBoy Color.
+ * It does not emulate hardware: games call the functions below.
  *
  * This header is the complete reference. You should not need to read the SDK's
  * source to use it.

@@ -141,12 +141,12 @@ The first build looks for `lib/raylib/libraylib.web.a`. If it is missing it buil
 
 | Target | What it does |
 | --- | --- |
-| `make` / `make release` | Full build into `rcsdk-v0.3.0/` |
+| `make` / `make release` | Full build into `rcsdk-v1.0.0/` |
 | `make rcsdk` | Builds `librc.a` only |
 | `make raylib` | Fetches and builds raylib for the web |
 | `make tools` | Copies the editors into the SDK folder |
 | `make test` | Builds and runs the test programs under node |
-| `make dist` | Packs the SDK as `rcsdk-v0.3.0.tar.lz` |
+| `make dist` | Packs the SDK as `rcsdk-v1.0.0.tar.lz` |
 | `make clean` | Removes intermediate files, keeps raylib |
 | `make distclean` | Removes everything built or downloaded |
 
@@ -171,13 +171,13 @@ with `RC_DEBUG`, so it can check the warnings and the debug API themselves.
 ### SDK layout
 
 ```
-rcsdk-v0.3.0/
+rcsdk-v1.0.0/
 ├── LICENSE
 ├── inc/
-│   ├── rc_dev.h
+│   ├── rcsdk/rc_dev.h
 │   └── raylib/raylib.h
 ├── lib/
-│   ├── librc.a
+│   ├── rcsdk/librc.a
 │   └── raylib/libraylib.web.a
 └── tools/
     ├── README.md
