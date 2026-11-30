@@ -4,7 +4,8 @@
 Games are written in C99 and compiled to WASM with Emscripten.
 
 A game can also be built as a **DMG** game, held to the older machine inside the console: half the video
-memory, one background palette, two sprite palettes, and shades in place of colors.
+memory, one background palette, two sprite palettes, and shades in place of colors, which the console's
+color scheme turns into real colors.
 
 It is not a proper emulator: there are no registers or memory maps to poke. Games call a small, retained-mode C API
 (`rc_dev.h`) that enforces the hardware's limits and reproduces its quirks: 10 sprites per scanline, 4-color tiles,
@@ -26,7 +27,8 @@ The SDK ships with an art editor and an audio editor that export assets straight
 | **Random** | A seedable PCG generator, seeds taken from the computer clock, unbiased ranges |
 | **Controls** | D-pad + A, B, C, Start. Two keyboard layouts and up to 4 gamepads, merged into one controller |
 | **Testing** | Headless mode (browser or Node.js), frame stepping, input feeding, pixel and audio readback. The SDK's own suite runs with `make test` |
-| **DMG mode** | An `RC_DMG` build holds a game to 384 tiles, one background palette and two sprite palettes, writing shade selectors that the console's color scheme turns into colors |
+| **DMG mode** | An `RC_DMG` build holds a game to 384 tiles, one background palette and two sprite palettes, writing shade selectors rather than colors |
+| **Schemes** | 13 color schemes a DMG game's shades resolve through: the DMG's green screen, which it boots in, and the twelve a Game Boy Color offered, each with its own ramp for the background and both sprite palettes |
 | **Debug** | `RC_DEBUG` build with per-line limit warnings, an on-screen usage panel and inspection functions |
 
 ### Design rules

@@ -833,16 +833,43 @@ int rc_random_range(int lo, int hi);
  * in a DMG build, and a debug build says so.
  *
  * Color schemes. A scheme turns shades into colors. A DMG game always starts in
- * RC_DMG_GREEN, the green LCD; which scheme to use is the player's choice and
- * the console's business, not the game's. A scheme gives the background and each
- * sprite palette a ramp of its own, so up to 10 colors can be on screen (4 + 3 +
- * 3) while the game still only ever writes shades 0..3.
+ * RC_DMG_GREENSCALE, this console's picture of the DMG's own green screen. Which
+ * scheme to use after that is the player's choice and the console's business,
+ * never the game's. The other twelve are the ones a Game Boy Color offered a DMG
+ * game, colors and all, chosen by the buttons held while its logo was up:
+ *
+ *                 -          + A          + B
+ *       Up        Brown      Red          Dark brown
+ *       Down      Pastel     Orange       Yellow
+ *       Left      Blue       Dark blue    Grey
+ *       Right     Green      Dark green   Inverted
+ *
+ * A scheme gives the background and each sprite palette a ramp of its own, so up
+ * to 10 colors can reach the screen (4 + 3 + 3) while the game still only ever
+ * writes shades 0..3. RC_DMG_RED, for one, draws its background and its two
+ * sprite palettes from three different ramps.
+ *
+ * RC_DMG_INVERTED has shade 0 black and shade 3 white, so a game that treats
+ * shade 0 as the background it clears to comes out dark under it. That is what
+ * the scheme is, not something to work around.
  * ------------------------------------------------------------------------- */
 
-/* The schemes a shade can be mapped through. */
+/* The schemes a shade can be mapped through. The twelve a Game Boy Color had
+ * keep its names, in the order its buttons chose them. */
 enum {
-    RC_DMG_GREEN = 0,   /* the green LCD; where a DMG game starts */
-    RC_DMG_GREY,        /* shade 0 white, shade 3 black */
+    RC_DMG_GREENSCALE = 0,  /* the DMG's own screen; where a DMG game starts */
+    RC_DMG_BROWN,           /* Up        */
+    RC_DMG_RED,             /* Up + A    */
+    RC_DMG_DARK_BROWN,      /* Up + B    */
+    RC_DMG_PASTEL,          /* Down      */
+    RC_DMG_ORANGE,          /* Down + A  */
+    RC_DMG_YELLOW,          /* Down + B  */
+    RC_DMG_BLUE,            /* Left      */
+    RC_DMG_DARK_BLUE,       /* Left + A  */
+    RC_DMG_GREY,            /* Left + B: white down to black, plain greyscale */
+    RC_DMG_GREEN,           /* Right     */
+    RC_DMG_DARK_GREEN,      /* Right + A */
+    RC_DMG_INVERTED,        /* Right + B: shade 0 black, shade 3 white */
     RC_DMG_SCHEMES
 };
 
