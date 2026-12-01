@@ -4,8 +4,8 @@
 Games are written in C99 and compiled to WASM with Emscripten.
 
 A game can also be built as a **DMG** game, held to the older machine inside the console: half the video
-memory, one background palette, two sprite palettes, and shades in place of colors, which the console's
-color scheme turns into real colors.
+memory, one background palette, two sprite palettes, and shades in place of colors, which a color scheme
+turns into real colors.
 
 It is not a proper emulator: there are no registers or memory maps to poke. Games call a small, retained-mode C API
 (`rc_dev.h`) that enforces the hardware's limits and reproduces its quirks: 10 sprites per scanline, 4-color tiles,
@@ -28,7 +28,8 @@ The SDK ships with an art editor and an audio editor that export assets straight
 | **Controls** | D-pad + A, B, C, Start. Two keyboard layouts and up to 4 gamepads, merged into one controller |
 | **Testing** | Headless mode (browser or Node.js), frame stepping, input feeding, pixel and audio readback. The SDK's own suite runs with `make test` |
 | **DMG mode** | An `RC_DMG` build holds a game to 384 tiles, one background palette and two sprite palettes, writing shade selectors rather than colors |
-| **Schemes** | 13 color schemes a DMG game's shades resolve through: the DMG's green screen, which it boots in, and the twelve a Game Boy Color offered, each with its own ramp for the background and both sprite palettes |
+| **Schemes** | What a DMG game's shades look like is the console's to push, a ramp for the background and one for each sprite palette. The schemes to choose from are art: `tools/arted.py` exports them, and the library holds only the DMG's own green screen, where a game is shown until something says otherwise |
+| **Boot sequence** | The console's logo, and the picker a player holds **A + B + C** at to choose a DMG game's scheme. It is source in [`bios/`](bios/README.md) that a game builds in, not part of the library, so a console can ship its own |
 | **Debug** | `RC_DEBUG` build with per-line limit warnings, an on-screen usage panel and inspection functions |
 
 ### Design rules
@@ -168,13 +169,14 @@ make test                         # build and run every test program under node
 node build/test/test_sprites.js   # run just one, after a make test
 ```
 
-Ten headless C programs under [`tests/`](tests/README.md) drive the console with `rc_step()` and check the
+Twelve headless C programs under [`tests/`](tests/README.md) drive the console with `rc_step()` and check the
 pixels, audio samples, channel state, input state and usage counters against the behaviour `rc_dev.h`
 documents — the clamping and partial-copy rules, the 10-sprites-per-line drop order, sprite priority, the
 opposite-direction input rule, note timing in samples, and the music player's frame timing. Each program
 prints its own tally, and `make test` stops at the first one that fails. Two are built with a flag of their
 own: `test_debug.c` with `RC_DEBUG`, so it can check the warnings and the debug API themselves, and
-`test_dmg.c` with `RC_DMG`.
+`test_dmg.c` with `RC_DMG`. `test_bios.c` is built twice, as a color game and (as `test_biosdmg.c`) as a DMG
+one, and compiles `bios/bios.c` in the way a game does.
 
 ### SDK layout
 
@@ -183,14 +185,18 @@ rcsdk-v1.0.0/
 ├── LICENSE
 ├── inc/
 │   ├── rcsdk/rc_dev.h
+│   ├── rcsdk/bios.h
 │   └── raylib/raylib.h
 ├── lib/
 │   ├── rcsdk/librc.a
 │   └── raylib/libraylib.web.a
-└── tools/
+├── tools/
+│   ├── README.md
+│   ├── arted.py
+│   └── auded.py
+└── bios/
     ├── README.md
-    ├── arted.py
-    └── auded.py
+    └── bios.c
 ```
 
 ## Repository layout
@@ -200,6 +206,7 @@ rcsdk-v1.0.0/
 | `inc/rc_dev.h` | Public API and reference |
 | `src/` | SDK source: `core.c`, `display.c`, `dmg.c`, `audio.c`, `input.c`, `rng.c`, `platform.c` |
 | `tools/` | Art and audio editors |
+| `bios/` | The boot sequence a game builds in: the logo and the scheme picker ([`bios/README.md`](bios/README.md)) |
 | `tests/` | Test programs, run with `make test` ([`tests/README.md`](tests/README.md)) |
 | `vendor/`, `lib/`, `build/` | raylib source, built libraries and intermediate files (generated, not tracked) |
 

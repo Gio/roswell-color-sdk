@@ -243,7 +243,8 @@ void rc_init_headless(void);
  *   volume 7 on both sides; Wave RAM zeroed; no music; no inputs held; input
  *   feed off; frame counter 0; the generator seeded with RC_SEED_DEFAULT;
  *   the DMG shade selectors back to 0,1,2,3; debug counters cleared.
- * The color scheme is the player's, not the game's, and is kept. */
+ * The colors a DMG game's shades stand for are the player's, not the game's, and
+ * are kept. */
 void rc_reset(void);
 
 /* Runs the game loop, calling frame(user) 60 times per second.
@@ -832,46 +833,32 @@ int rc_random_range(int lo, int hi);
  * colors. rc_bg_palette(), rc_sprite_palette() and rc_palette_load() do nothing
  * in a DMG build, and a debug build says so.
  *
- * Color schemes. A scheme turns shades into colors. A DMG game always starts in
- * RC_DMG_GREENSCALE, this console's picture of the DMG's own green screen. Which
- * scheme to use after that is the player's choice and the console's business,
- * never the game's. The other twelve are the ones a Game Boy Color offered a DMG
- * game, colors and all, chosen by the buttons held while its logo was up:
+ * Colors. A DMG game never names one. What a shade looks like is the console's
+ * to decide: it pushes a ramp of four colors, shade 0 first, for the background
+ * and one for each sprite palette.
  *
- *                 -          + A          + B
- *       Up        Brown      Red          Dark brown
- *       Down      Pastel     Orange       Yellow
- *       Left      Blue       Dark blue    Grey
- *       Right     Green      Dark green   Inverted
+ *     rc_dmg_bg_colors(s->bg);            // s: a scheme the console offers
+ *     rc_dmg_sprite_colors(0, s->obp0);   // OBP0
+ *     rc_dmg_sprite_colors(1, s->obp1);   // OBP1
  *
- * A scheme gives the background and each sprite palette a ramp of its own, so up
- * to 10 colors can reach the screen (4 + 3 + 3) while the game still only ever
- * writes shades 0..3. RC_DMG_RED, for one, draws its background and its two
- * sprite palettes from three different ramps.
+ * A reset keeps them, since they are the player's choice and not the game's.
+ * Until something pushes a ramp, a DMG game is shown on the DMG's own green
+ * screen, which is where it boots.
  *
- * RC_DMG_INVERTED has shade 0 black and shade 3 white, so a game that treats
- * shade 0 as the background it clears to comes out dark under it. That is what
- * the scheme is, not something to work around.
+ * The schemes to choose between are art, not library: an art project holds them
+ * and tools/arted.py exports them as ART_DMG_SCHEMES, so a console can offer
+ * whatever set it likes and this header never names one. A scheme that puts
+ * black at shade 0 turns a game that clears to shade 0 dark; that is the scheme,
+ * not something for the game to work around.
+ *
+ * What pushes a ramp is the boot sequence, which is source in bios/ that a game
+ * builds in rather than part of this library: it shows the console's logo and
+ * lets the player hold A + B + C and press Up or Down to pick. See bios/README.md.
+ *
+ * The three palettes hold 10 entries between them (4 + 3 + 3), which is what
+ * RC_MAX_SCREEN_COLORS counts. Three different ramps put up to 10 colors on the
+ * screen at once; one ramp through all three keeps it to four.
  * ------------------------------------------------------------------------- */
-
-/* The schemes a shade can be mapped through. The twelve a Game Boy Color had
- * keep its names, in the order its buttons chose them. */
-enum {
-    RC_DMG_GREENSCALE = 0,  /* the DMG's own screen; where a DMG game starts */
-    RC_DMG_BROWN,           /* Up        */
-    RC_DMG_RED,             /* Up + A    */
-    RC_DMG_DARK_BROWN,      /* Up + B    */
-    RC_DMG_PASTEL,          /* Down      */
-    RC_DMG_ORANGE,          /* Down + A  */
-    RC_DMG_YELLOW,          /* Down + B  */
-    RC_DMG_BLUE,            /* Left      */
-    RC_DMG_DARK_BLUE,       /* Left + A  */
-    RC_DMG_GREY,            /* Left + B: white down to black, plain greyscale */
-    RC_DMG_GREEN,           /* Right     */
-    RC_DMG_DARK_GREEN,      /* Right + A */
-    RC_DMG_INVERTED,        /* Right + B: shade 0 black, shade 3 white */
-    RC_DMG_SCHEMES
-};
 
 /* Starts the console as a DMG game, otherwise exactly as rc_init() and
  * rc_init_headless() do. In a DMG build those two names come here, so a game
@@ -891,14 +878,13 @@ void rc_dmg_bg_shades(int s0, int s1, int s2, int s3);
  * 0..3. Does nothing outside DMG mode. */
 void rc_dmg_sprite_shades(int palette, int s1, int s2, int s3);
 
-/* The scheme the console is set to, and the scheme to set it to. */
-int  rc_dmg_scheme(void);
-void rc_dmg_scheme_set(int scheme);
-
-/* Writes the 4 colors of one of a scheme's ramps: which is 0 for the background,
- * 1 for sprite palette 0 and 2 for sprite palette 1. Writes nothing if the
- * scheme, the ramp or out is out of range. For showing the player the scheme. */
-void rc_dmg_scheme_colors(int scheme, int which, rc_color out[RC_DMG_SHADES]);
+/* Sets the colors the shades stand for: a ramp of 4, shade 0 first, for the
+ * background and one for each sprite palette (0 is OBP0, 1 is OBP1). This is the
+ * console's to set and the player's to choose, so a reset keeps it; a game that
+ * sets it is painting its own console. An art project holds the schemes to pick
+ * from. Does nothing outside DMG mode, or given no ramp. */
+void rc_dmg_bg_colors(const rc_color ramp[RC_DMG_SHADES]);
+void rc_dmg_sprite_colors(int palette, const rc_color ramp[RC_DMG_SHADES]);
 
 /* Picks the init a build asks for. In a DMG build rc_init() and
  * rc_init_headless() are redirected here. */
@@ -1316,9 +1302,16 @@ static inline void rc__d_dmg_sprite_shades(const char *file, int line, int p, in
     rc__d_shade(file, line, s1); rc__d_shade(file, line, s2); rc__d_shade(file, line, s3);
     (rc_dmg_sprite_shades)(p, s1, s2, s3);
 }
-static inline void rc__d_dmg_scheme_set(const char *file, int line, int s) {
-    RC__RANGE("color scheme", s, 0, RC_DMG_SCHEMES - 1);
-    (rc_dmg_scheme_set)(s);
+static inline void rc__d_dmg_bg_colors(const char *file, int line, const rc_color *ramp) {
+    RC__DMG_ONLY("rc_dmg_bg_colors");
+    RC__WARN_IF(!ramp, "rc_dmg_bg_colors: no ramp (NULL), so the colors are unchanged");
+    (rc_dmg_bg_colors)(ramp);
+}
+static inline void rc__d_dmg_sprite_colors(const char *file, int line, int p, const rc_color *ramp) {
+    RC__DMG_ONLY("rc_dmg_sprite_colors");
+    RC__RANGE("sprite palette", p, 0, RC_SPRITE_PALETTES - 1);
+    RC__WARN_IF(!ramp, "rc_dmg_sprite_colors: no ramp (NULL), so the colors are unchanged");
+    (rc_dmg_sprite_colors)(p, ramp);
 }
 static inline void rc__d_init(const char *title)  { rc__init_mode(title); rc__dbg_enable(); }
 static inline void rc__d_init_headless(void)      { rc__init_mode_headless(); rc__dbg_enable(); }
@@ -1362,7 +1355,8 @@ static inline void rc__d_reset(void)              { (rc_reset)(); rc__dbg_enable
 #define rc_random_range(...)    rc__d_random_range(__FILE__, __LINE__, __VA_ARGS__)
 #define rc_dmg_bg_shades(...)     rc__d_dmg_bg_shades(__FILE__, __LINE__, __VA_ARGS__)
 #define rc_dmg_sprite_shades(...) rc__d_dmg_sprite_shades(__FILE__, __LINE__, __VA_ARGS__)
-#define rc_dmg_scheme_set(...)    rc__d_dmg_scheme_set(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_dmg_bg_colors(...)     rc__d_dmg_bg_colors(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_dmg_sprite_colors(...) rc__d_dmg_sprite_colors(__FILE__, __LINE__, __VA_ARGS__)
 
 #else /* !RC_DEBUG: the debug API compiles to nothing and reports zeros. */
 

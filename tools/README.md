@@ -65,6 +65,27 @@ Palettes, fonts, tile sets, sprites, metatiles and pictures, each in its own fil
   `.tile_count`). `#include "art.h"`; the Makefile's `-Iinc` finds it.
 - The New menu makes a palette, font, tile set, sprite, metatile, tile or picture; File > Save writes the
   project; File > Export C writes the C. Help > Keys lists the controls.
+- The palette a font, tile set or picture is shown in can be one of the project's or one of the three DMG
+  color schemes, which the editor supplies and no project holds: **DMG greenscale** (the DMG's own screen,
+  where a DMG game boots), **DMG greyscale** and **DMG inverted**. A DMG game writes shade selectors and
+  never a color, so those three are how its art really looks; they cannot be edited or exported.
+- A **DMG project** (`"dmg": true` in `art.json`, File > DMG project in the editor) holds art for a DMG game.
+  The editor holds it to one 256-tile slot of each layer group, so a tile set, a font or a picture holds up to
+  256 tiles; it offers the DMG schemes first, greys out the cell attributes a DMG cell cannot hold, and offers
+  sprite palettes 0 and 1 only, both shown as shades 1, 2, 3 (a DMG game sets what they hold while it runs).
+  `check` reports every attribute and tile count the art could not use as a DMG game, and the export writes
+  no palettes, since a DMG game names no color (they stay in the project as the editor's preview). What it
+  writes instead is `schemes.c`: `ART_DMG_SCHEMES`, the colors each scheme's shades stand for, for the
+  console to push with `rc_dmg_bg_colors()` and `rc_dmg_sprite_colors()`. The library holds none of them.
+- A **scheme** is three ramps of four colors: the background's, sprite palette 0's and sprite palette 1's.
+  The first three — **DMG greenscale**, **DMG greyscale** and **DMG inverted** — are the editor's own: every
+  DMG project has them, they are in none of its files, and they cannot be renamed, recolored or deleted, so
+  `ART_DMG_GREENSCALE` means the same thing everywhere. New > Scheme adds one of the project's own after
+  them (`schemes/<name>.json`), and Duplicate on a locked one is how you start from it. The order in the
+  Schemes pane is the export order, and `ART_<NAME>` is a scheme's place in the table.
+  `arted.py
+  new <art dir> --dmg` makes one, and File > DMG project turns an existing project into one or back: none of
+  the art changes, only what the editor allows, reports and exports.
 - File > Import files and File > Import folder add art from elsewhere: things' JSON files, a whole art project,
   or a folder of JSON files. A name that is taken becomes `name_2`, `name_3`, ... (a thing identical to the one
   already there is used instead), and what the imported things name follows. A sprite or metatile from an art

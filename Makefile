@@ -9,6 +9,7 @@
 #    make                   performs full build
 #    make rcsdk             builds librc
 #    make tools             copies tools
+#    make bios              copies the boot sequence
 #    make test              builds and runs test programs
 #    make raylib            imports and builds raylib
 #    make release           performs full build
@@ -19,6 +20,7 @@
 #  Layout:
 #    src/                   SDK source
 #    tools/                 art & audio editors
+#    bios/                  boot sequence, built into a game (see bios/README.md)
 #    tests/                 test programs (see tests/README.md)
 #    inc/                   headers (raylib/raylib.h, rc_dev.h)
 #    lib/raylib/            raylib web library (libraylib.web.a)
@@ -58,6 +60,7 @@ TESTLIBS  = -sUSE_GLFW=3
 ### §1.3 Directories
 srcDir  = src
 toolDir = tools
+biosDir = bios
 testDir = tests
 incDir  = inc
 libDir  = lib
@@ -73,6 +76,7 @@ sdkDir  = $(DIST_NAME)
 sdkInc  = $(sdkDir)/inc/$(NAME)
 sdkLib  = $(sdkDir)/lib/$(NAME)
 sdkTool = $(sdkDir)/tools
+sdkBios = $(sdkDir)/bios
 
 ### §1.4 Vendor
 RAYLIB_REPO = https://github.com/raysan5/raylib.git
@@ -92,7 +96,8 @@ OBJS = $(objDir)/core.o     \
        $(objDir)/platform.o
 
 # Tests
-TESTS   = core rng tiles map sprites audio music input dmg debug
+TESTS   = core rng tiles map sprites audio music input dmg bios biosdmg debug
+BIOS_JS = $(testTMP)/test_bios.js $(testTMP)/test_biosdmg.js
 TEST_JS = $(TESTS:%=$(testTMP)/test_%.js)
 
 # Outputs
@@ -114,8 +119,16 @@ $(testTMP)/test_%.js: $(testDir)/test_%.c $(testDir)/rctest.h $(TMP_LIB) $(RAYLI
 » @mkdir -p $(dir $@)
 » $(CC) $(CFLAGS) $(TESTFLAGS) -I$(incDir) -I$(rayINC) -o $@ $< $(TMP_LIB) $(RAYLIB_LIB) $(TESTLIBS)
 
-$(testTMP)/test_dmg.js:   TESTFLAGS = -DRC_DMG
-$(testTMP)/test_debug.js: TESTFLAGS = -DRC_DEBUG
+# The boot sequence is source a game builds in, so its tests compile it too
+$(BIOS_JS): $(testTMP)/test_%.js: $(testDir)/test_%.c $(testDir)/rctest.h \
+            $(biosDir)/bios.c $(biosDir)/bios.h $(TMP_LIB) $(RAYLIB_LIB)
+» @mkdir -p $(dir $@)
+» $(CC) $(CFLAGS) $(TESTFLAGS) -I$(incDir) -I$(rayINC) -I$(biosDir) -o $@ \
+      $< $(biosDir)/bios.c $(TMP_LIB) $(RAYLIB_LIB) $(TESTLIBS)
+
+$(testTMP)/test_dmg.js:     TESTFLAGS = -DRC_DMG
+$(testTMP)/test_biosdmg.js: TESTFLAGS = -DRC_DMG
+$(testTMP)/test_debug.js:   TESTFLAGS = -DRC_DEBUG
 
 
 ##### §3 Targets #####
@@ -144,6 +157,12 @@ tools:
 » mkdir -p $(sdkTool)
 » cp -r $(toolDir)/. $(sdkTool)
 
+# Boot sequence: source, built into each game rather than into the library
+.PHONY: bios
+bios:
+» mkdir -p $(sdkBios)
+» cp -r $(biosDir)/. $(sdkBios)
+
 
 # Roswell Color SDK library
 .PHONY: rcsdk
@@ -161,7 +180,7 @@ test: $(TEST_JS)
 ### §3.3 Serving
 # Release
 .PHONY: release
-release: rcsdk raylib tools
+release: rcsdk raylib tools bios
 » mkdir -p $(sdkDir)/$(rayLIB) $(sdkDir)/$(rayINC) $(sdkInc) $(sdkLib)
 » cp $(TMP_LIB) $(sdkLib)
 » cp $(RAYLIB_LIB) $(sdkDir)/$(rayLIB)
@@ -185,4 +204,3 @@ clean:
 .PHONY: distclean
 distclean:
 » rm -rf $(tmpDir) $(libDir) $(rayINC) $(venDir) $(sdkDir) $(DIST_NAME).tar $(DIST_NAME).tar.*
-
