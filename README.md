@@ -95,7 +95,8 @@ it. It covers:
 13. DMG mode
 14. Debug
 
-The editors are documented in [`tools/README.md`](tools/README.md).
+The editors are documented in [`tools/README.md`](tools/README.md), and the boot sequence a game builds in
+by [`bios/README.md`](bios/README.md).
 
 ## Controls
 
@@ -114,12 +115,13 @@ compiles straight into your game.
 
 | Tool | What it does |
 | --- | --- |
-| [`tools/arted.py`](tools/arted.py) | Art editor: palettes, fonts, tile groups, sprites, metatiles and pictures |
+| [`tools/arted.py`](tools/arted.py) | Art editor: palettes, DMG color schemes, fonts, tile sets, sprites, metatiles and pictures |
 | [`tools/auded.py`](tools/auded.py) | Audio editor: songs, sound effects, instruments and waves, with a sample-accurate preview |
 
 ```sh
 py tools/arted.py                 # open or create the art project in assets/
 py tools/auded.py                 # open or create the audio project in assets/
+py tools/arted.py new --dmg       # a DMG art project: one slot, no cell attributes, schemes
 py tools/arted.py export          # export art as C to data/art/
 py tools/auded.py export          # export audio as C to data/music/ and data/sounds/
 py tools/auded.py wav assets <tune> out.wav
@@ -141,7 +143,7 @@ On Windows, run the build from a POSIX shell such as Git Bash or MSYS2.
 ### Build
 
 ```sh
-make            # full build: raylib, librc and the tools
+make            # full build: raylib, librc, the tools and the boot sequence
 ```
 
 The first build looks for `lib/raylib/libraylib.web.a`. If it is missing it builds raylib 6.0 from
@@ -153,6 +155,7 @@ The first build looks for `lib/raylib/libraylib.web.a`. If it is missing it buil
 | `make rcsdk` | Builds `librc.a` only |
 | `make raylib` | Fetches and builds raylib for the web |
 | `make tools` | Copies the editors into the SDK folder |
+| `make bios` | Copies the boot sequence: `bios.c` into `bios/`, `bios.h` in with the SDK's headers |
 | `make test` | Builds and runs the test programs under node |
 | `make dist` | Packs the SDK as `rcsdk-v1.0.0.tar.lz` |
 | `make clean` | Removes intermediate files, keeps raylib |
@@ -173,10 +176,10 @@ Twelve headless C programs under [`tests/`](tests/README.md) drive the console w
 pixels, audio samples, channel state, input state and usage counters against the behaviour `rc_dev.h`
 documents — the clamping and partial-copy rules, the 10-sprites-per-line drop order, sprite priority, the
 opposite-direction input rule, note timing in samples, and the music player's frame timing. Each program
-prints its own tally, and `make test` stops at the first one that fails. Two are built with a flag of their
-own: `test_debug.c` with `RC_DEBUG`, so it can check the warnings and the debug API themselves, and
-`test_dmg.c` with `RC_DMG`. `test_bios.c` is built twice, as a color game and (as `test_biosdmg.c`) as a DMG
-one, and compiles `bios/bios.c` in the way a game does.
+prints its own tally, and `make test` stops at the first one that fails. Three are built with a flag of
+their own: `test_debug.c` with `RC_DEBUG`, so it can check the warnings and the debug API themselves, and
+`test_dmg.c` and `test_biosdmg.c` with `RC_DMG`. The two bios programs are one source file built both ways,
+as a color game and as a DMG game, and compile `bios/bios.c` in the way a game does.
 
 ### SDK layout
 

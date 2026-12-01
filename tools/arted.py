@@ -69,9 +69,9 @@ The layout of an art project (all JSON, one file per thing; the lists in art.jso
             In a DMG project a cell's attr is 0 and a part's holds palette 0 or 1 with the flips and behind,
             and tile numbers run 0..255: the one slot a DMG game binds.
   preview   the palette the editor shows this art in (sprites and metatiles: their tile set's): one of the
-            project's palettes, or a DMG color scheme - "DMG greenscale", "DMG greyscale" or "DMG inverted",
-            which the editor supplies and no project holds, for art meant for a DMG game. The export ignores
-            it.
+            project's palettes, one of its schemes, or one of the three the editor holds - "DMG greenscale",
+            "DMG greyscale" or "DMG inverted", which no project's files hold. A scheme is shown through its
+            bg ramp, and a sprite through obp0 or obp1. The export ignores it.
 
 The export: art.h in the include folder, and in the C folder one file per thing, the way the source is laid
 out: palettes/<p>.c, fonts/<f>.c, tiles/<t>.c, sprites/<s>.c, metatiles/<m>.c, pictures/<id>.c, and art.c
@@ -112,10 +112,11 @@ OLD_FONT_CHARS = ''.join(map(chr, range(0x20, 0x80)))   # fonts saved before "ch
 NEW_FONT_CHARS = ''.join(map(chr, range(0x20, 0x7f)))   # a new font: printable ASCII
 GREYS = ('#ffffff', '#aaaaaa', '#555555', '#000000')    # a new palette, light to dark
 OFF = ('#8bac0f',) * 4                                  # a dark screen: every shade the console's own green
-# The DMG color schemes (RC_DMG_GREENSCALE, RC_DMG_GREYSCALE, RC_DMG_INVERTED), shade 0 first, as the console
-# resolves a shade to a color. A DMG game writes shade selectors and never a color, so the scheme is the
-# console's and these are the editor's: a preview can name one, and nothing exports them. The names hold a
-# space, which NAME_RE keeps out of a palette's, so a project palette can never take one.
+# The three DMG color schemes the editor holds, shade 0 first, as the console resolves a shade to a color.
+# A DMG game writes shade selectors and never a color, and the library holds no scheme at all, so these are
+# the editor's: every DMG project has them in front of its own, exports them as ART_DMG_SCHEMES, and cannot
+# change them. The names hold a space, which NAME_RE keeps out of a palette's or a project scheme's, so
+# nothing in a project can take one.
 SCHEMES = {'DMG greenscale': ('#9cbd08', '#8cad08', '#316331', '#083908'),
            'DMG greyscale': ('#ffffff', '#a5a5a5', '#525252', '#000000'),
            'DMG inverted': ('#000000', '#008484', '#ffde00', '#ffffff')}

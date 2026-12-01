@@ -827,7 +827,7 @@ int rc_random_range(int lo, int hi);
  * console decides what a shade looks like:
  *
  *     rc_dmg_bg_shades(0, 1, 2, 3);   // the plain ramp, and the power-on value
- *     rc_dmg_bg_shades(0, 0, 0, 0);   // every background pixel the lightest
+ *     rc_dmg_bg_shades(0, 0, 0, 0);   // every background pixel shade 0
  *
  * That second line is how a DMG game fades: it rewrites the selectors, never the
  * colors. rc_bg_palette(), rc_sprite_palette() and rc_palette_load() do nothing

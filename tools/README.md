@@ -17,8 +17,8 @@ each, laid out the same way under `data/`. The headers go to `inc/`:
 
 | Folder | What is in it |
 | --- | --- |
-| `assets/` | The source. Art: `art.json`, and one file per thing in `palettes/`, `fonts/`, `tiles/`, `sprites/`, `metatiles/` and `pictures/`. Audio: `audio.json`, and one file per thing in `waves/`, `instruments/`, `music/` and `sounds/` |
-| `data/art/` | The art: `palettes/<name>.c`, `fonts/<name>.c`, `tiles/<name>.c`, `sprites/<name>.c`, `metatiles/<name>.c`, `pictures/<id>.c`, and `art.c` (the `ART_PICTURES` table) |
+| `assets/` | The source. Art: `art.json`, and one file per thing in `palettes/`, `schemes/` (a DMG project's own), `fonts/`, `tiles/`, `sprites/`, `metatiles/` and `pictures/`. Audio: `audio.json`, and one file per thing in `waves/`, `instruments/`, `music/` and `sounds/` |
+| `data/art/` | The art: `palettes/<name>.c`, `fonts/<name>.c`, `tiles/<name>.c`, `sprites/<name>.c`, `metatiles/<name>.c`, `pictures/<id>.c`, and `art.c` (the `ART_PICTURES` table). A DMG project writes no palettes and writes `schemes.c` instead (the `ART_DMG_SCHEMES` table) |
 | `data/sound/` | The audio: `music/<name>.c` (a song each), `sounds/<name>.c` (a sound effect each), `waves/<name>.c` (a wave each), `sound.c` (the `SND_SONGS` and `SND_SFXS` tables) and `sound_driver.c` (plays a song and sound effects together) |
 | `inc/` | The headers: `art.h`, which declares all of the art, and `sound.h`, which declares the music, the sound effects, the waves and the driver |
 
@@ -41,7 +41,7 @@ or use File > Open folder (Ctrl+O) in the editor:
 
 The other commands take the folder too, and default to `assets/` without it:
 
-    py tools/arted.py new [art dir] [C dir]          py tools/auded.py new [audio dir] [C dir]
+    py tools/arted.py new [art dir] [C dir] [--dmg] py tools/auded.py new [audio dir] [C dir]
     py tools/arted.py check [art dir]                py tools/auded.py check [audio dir]
     py tools/arted.py export [art dir] [C dir]       py tools/auded.py export [audio dir] [C dir]
                                                      py tools/auded.py wav [audio dir] <tune> <file>
@@ -55,7 +55,7 @@ A C dir given to `new` is used instead. File > Export folder in the editor chang
 
 ## Art: `arted.py`
 
-Palettes, fonts, tile sets, sprites, metatiles and pictures, each in its own file.
+Palettes, DMG color schemes, fonts, tile sets, sprites, metatiles and pictures, each in its own file.
 
 - A tile set (`tiles/<name>.json`) is a named list of 8x8 tiles. Each sprite and metatile names the tile set
   it is drawn from, and its parts or cells give tile numbers in that set. Several sprites and metatiles can

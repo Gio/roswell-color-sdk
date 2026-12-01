@@ -20,8 +20,8 @@
 #  Layout:
 #    src/                   SDK source
 #    tools/                 art & audio editors
-#    bios/                  boot sequence, built into a game (see bios/README.md)
-#    tests/                 test programs (see tests/README.md)
+#    bios/                  BIOS
+#    tests/                 test programs
 #    inc/                   headers (raylib/raylib.h, rc_dev.h)
 #    lib/raylib/            raylib web library (libraylib.web.a)
 #    vendor/raylib/         raylib 6 source
@@ -119,7 +119,7 @@ $(testTMP)/test_%.js: $(testDir)/test_%.c $(testDir)/rctest.h $(TMP_LIB) $(RAYLI
 » @mkdir -p $(dir $@)
 » $(CC) $(CFLAGS) $(TESTFLAGS) -I$(incDir) -I$(rayINC) -o $@ $< $(TMP_LIB) $(RAYLIB_LIB) $(TESTLIBS)
 
-# The boot sequence is source a game builds in, so its tests compile it too
+# BIOS test
 $(BIOS_JS): $(testTMP)/test_%.js: $(testDir)/test_%.c $(testDir)/rctest.h \
             $(biosDir)/bios.c $(biosDir)/bios.h $(TMP_LIB) $(RAYLIB_LIB)
 » @mkdir -p $(dir $@)
@@ -157,12 +157,13 @@ tools:
 » mkdir -p $(sdkTool)
 » cp -r $(toolDir)/. $(sdkTool)
 
-# Boot sequence: source, built into each game rather than into the library
+# BIOS
 .PHONY: bios
 bios:
-» mkdir -p $(sdkBios)
-» cp -r $(biosDir)/. $(sdkBios)
-
+» mkdir -p $(sdkBios) $(sdkInc)
+» cp -r $(biosDir)/bios.c $(sdkBios)
+» cp -r $(biosDir)/README.md $(sdkBios)
+» cp -r $(biosDir)/bios.h $(sdkInc)
 
 # Roswell Color SDK library
 .PHONY: rcsdk
