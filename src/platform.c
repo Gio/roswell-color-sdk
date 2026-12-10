@@ -23,21 +23,21 @@
 #define STICK_THRESHOLD 0.5f
 #define GAMEPADS        4
 
-static Texture2D   g_texture;
-static AudioStream g_stream;
-static bool        g_audio_ok;
-static double      g_last_time, g_accumulator, g_last_callback;
+static Texture2D   ScreenTexture;
+static AudioStream Stream;
+static bool        AudioOk;
+static double      LastTime, Accumulator, LastCallback;
 
-static int16_t  g_ring[RING_PAIRS * 2];
-static uint32_t g_ring_read, g_ring_count;
-static bool     g_buffering = true;
-static float    g_hold_l, g_hold_r;
+static int16_t  Ring[RING_PAIRS * 2];
+static uint32_t RingRead, RingCount;
+static bool     Buffering = true;
+static float    HoldL, HoldR;
 
 /* Sizes the canvas to the page, tracks its true device-pixel size so whole-number
  * scaling stays sharp on high-DPI displays, stops the game keys from scrolling
  * the page or opening quick find, and starts audio on any user gesture (the
  * audio library alone only listens for clicks and touches). */
-EM_JS(void, rc_js_setup, (void), {
+EM_JS(void, rc_JsSetup, (void), {
     var canvas = Module.canvas;
     var style = document.createElement('style');
     style.textContent =
@@ -89,234 +89,234 @@ EM_JS(void, rc_js_setup, (void), {
     });
 })
 
-EM_JS(void, rc_js_measure, (void), { Module.rcMeasure(); })
-EM_JS(int, rc_js_width, (void), { return Module.rcPixelW | 0; })
-EM_JS(int, rc_js_height, (void), { return Module.rcPixelH | 0; })
-EM_JS(void, rc_js_resume_audio, (void), { if (Module.rcResumeAudio) Module.rcResumeAudio(); })
+EM_JS(void, rc_JsMeasure, (void), { Module.rcMeasure(); })
+EM_JS(int, rc_JsWidth, (void), { return Module.rcPixelW | 0; })
+EM_JS(int, rc_JsHeight, (void), { return Module.rcPixelH | 0; })
+EM_JS(void, rc_JsResumeAudio, (void), { if (Module.rcResumeAudio) Module.rcResumeAudio(); })
 
 /* --- Audio --------------------------------------------------------------- */
 
-static void audio_callback(void *buffer, unsigned int frames)
+static void StreamCallback(void *Buffer, unsigned int Frames)
 {
-    int16_t *out = (int16_t *)buffer;
+    int16_t *Out = (int16_t *)Buffer;
     unsigned int i;
 
-    g_last_callback = emscripten_get_now();
-    if (g_buffering && g_ring_count >= TARGET_PAIRS) g_buffering = false;
+    LastCallback = emscripten_get_now();
+    if (Buffering && RingCount >= TARGET_PAIRS) Buffering = false;
 
-    for (i = 0; i < frames; i++) {
-        if (!g_buffering && g_ring_count > 0) {
-            g_hold_l = g_ring[g_ring_read * 2];
-            g_hold_r = g_ring[g_ring_read * 2 + 1];
-            g_ring_read = (g_ring_read + 1) % RING_PAIRS;
-            g_ring_count--;
+    for (i = 0; i < Frames; i++) {
+        if (!Buffering && RingCount > 0) {
+            HoldL = Ring[RingRead * 2];
+            HoldR = Ring[RingRead * 2 + 1];
+            RingRead = (RingRead + 1) % RING_PAIRS;
+            RingCount--;
         } else {
             /* Ran dry: fade from the last sample instead of clicking. */
-            g_buffering = true;
-            g_hold_l *= 0.98f;
-            g_hold_r *= 0.98f;
+            Buffering = true;
+            HoldL *= 0.98f;
+            HoldR *= 0.98f;
         }
-        out[i * 2]     = (int16_t)g_hold_l;
-        out[i * 2 + 1] = (int16_t)g_hold_r;
+        Out[i * 2]     = (int16_t)HoldL;
+        Out[i * 2 + 1] = (int16_t)HoldR;
     }
 }
 
-void rc__platform_audio(const int16_t *samples)
+void rc__PlatformAudio(const int16_t *Samples)
 {
-    uint32_t i, write;
+    uint32_t i, Write;
 
-    if (!g_audio_ok) return;
+    if (!AudioOk) return;
 
-    if (g_ring_count + RC_AUDIO_FRAME_SAMPLES > RING_PAIRS) {
-        uint32_t drop = g_ring_count + RC_AUDIO_FRAME_SAMPLES - RING_PAIRS;
-        g_ring_read = (g_ring_read + drop) % RING_PAIRS;
-        g_ring_count -= drop;
+    if (RingCount + RC_AUDIO_FRAME_SAMPLES > RING_PAIRS) {
+        uint32_t Drop = RingCount + RC_AUDIO_FRAME_SAMPLES - RING_PAIRS;
+        RingRead = (RingRead + Drop) % RING_PAIRS;
+        RingCount -= Drop;
     }
-    write = (g_ring_read + g_ring_count) % RING_PAIRS;
+    Write = (RingRead + RingCount) % RING_PAIRS;
     for (i = 0; i < RC_AUDIO_FRAME_SAMPLES; i++) {
-        g_ring[write * 2]     = samples[i * 2];
-        g_ring[write * 2 + 1] = samples[i * 2 + 1];
-        write = (write + 1) % RING_PAIRS;
+        Ring[Write * 2]     = Samples[i * 2];
+        Ring[Write * 2 + 1] = Samples[i * 2 + 1];
+        Write = (Write + 1) % RING_PAIRS;
     }
-    g_ring_count += RC_AUDIO_FRAME_SAMPLES;
+    RingCount += RC_AUDIO_FRAME_SAMPLES;
 }
 
 /* --- Input --------------------------------------------------------------- */
 
-static uint8_t poll_keyboard1(void)
+static uint8_t PollKeyboard1(void)
 {
-    uint8_t keys = 0;
+    uint8_t Keys = 0;
 
-    if (IsKeyDown(KEY_UP))    keys |= RC_BTN_UP;
-    if (IsKeyDown(KEY_DOWN))  keys |= RC_BTN_DOWN;
-    if (IsKeyDown(KEY_LEFT))  keys |= RC_BTN_LEFT;
-    if (IsKeyDown(KEY_RIGHT)) keys |= RC_BTN_RIGHT;
-    if (IsKeyDown(KEY_Z))     keys |= RC_BTN_A;
-    if (IsKeyDown(KEY_X))     keys |= RC_BTN_B;
-    if (IsKeyDown(KEY_C))     keys |= RC_BTN_C;
-    if (IsKeyDown(KEY_SPACE)) keys |= RC_BTN_START;
-    return keys;
+    if (IsKeyDown(KEY_UP))    Keys |= RC_BTN_UP;
+    if (IsKeyDown(KEY_DOWN))  Keys |= RC_BTN_DOWN;
+    if (IsKeyDown(KEY_LEFT))  Keys |= RC_BTN_LEFT;
+    if (IsKeyDown(KEY_RIGHT)) Keys |= RC_BTN_RIGHT;
+    if (IsKeyDown(KEY_Z))     Keys |= RC_BTN_A;
+    if (IsKeyDown(KEY_X))     Keys |= RC_BTN_B;
+    if (IsKeyDown(KEY_C))     Keys |= RC_BTN_C;
+    if (IsKeyDown(KEY_SPACE)) Keys |= RC_BTN_START;
+    return Keys;
 }
 
-static uint8_t poll_keyboard2(void)
+static uint8_t PollKeyboard2(void)
 {
-    uint8_t keys = 0;
+    uint8_t Keys = 0;
 
-    if (IsKeyDown(KEY_W))      keys |= RC_BTN_UP;
-    if (IsKeyDown(KEY_S))      keys |= RC_BTN_DOWN;
-    if (IsKeyDown(KEY_A))      keys |= RC_BTN_LEFT;
-    if (IsKeyDown(KEY_D))      keys |= RC_BTN_RIGHT;
-    if (IsKeyDown(KEY_COMMA))  keys |= RC_BTN_A;
-    if (IsKeyDown(KEY_PERIOD)) keys |= RC_BTN_B;
-    if (IsKeyDown(KEY_SLASH))  keys |= RC_BTN_C;
-    if (IsKeyDown(KEY_ENTER))  keys |= RC_BTN_START;
-    return keys;
+    if (IsKeyDown(KEY_W))      Keys |= RC_BTN_UP;
+    if (IsKeyDown(KEY_S))      Keys |= RC_BTN_DOWN;
+    if (IsKeyDown(KEY_A))      Keys |= RC_BTN_LEFT;
+    if (IsKeyDown(KEY_D))      Keys |= RC_BTN_RIGHT;
+    if (IsKeyDown(KEY_COMMA))  Keys |= RC_BTN_A;
+    if (IsKeyDown(KEY_PERIOD)) Keys |= RC_BTN_B;
+    if (IsKeyDown(KEY_SLASH))  Keys |= RC_BTN_C;
+    if (IsKeyDown(KEY_ENTER))  Keys |= RC_BTN_START;
+    return Keys;
 }
 
-uint8_t rc__platform_poll(void)
+uint8_t rc__PlatformPoll(void)
 {
-    uint8_t keys = (uint8_t)(poll_keyboard1() | poll_keyboard2()), pad = 0;
+    uint8_t Keys = (uint8_t)(PollKeyboard1() | PollKeyboard2()), Pad = 0;
     int g;
 
     for (g = 0; g < GAMEPADS; g++) {
-        float sx, sy;
+        float Sx, Sy;
         if (!IsGamepadAvailable(g)) continue;
 
-        if (IsGamepadButtonDown(g, GAMEPAD_BUTTON_LEFT_FACE_UP))    pad |= RC_BTN_UP;
-        if (IsGamepadButtonDown(g, GAMEPAD_BUTTON_LEFT_FACE_DOWN))  pad |= RC_BTN_DOWN;
-        if (IsGamepadButtonDown(g, GAMEPAD_BUTTON_LEFT_FACE_LEFT))  pad |= RC_BTN_LEFT;
-        if (IsGamepadButtonDown(g, GAMEPAD_BUTTON_LEFT_FACE_RIGHT)) pad |= RC_BTN_RIGHT;
-        if (IsGamepadButtonDown(g, GAMEPAD_BUTTON_RIGHT_FACE_LEFT))  pad |= RC_BTN_A;
-        if (IsGamepadButtonDown(g, GAMEPAD_BUTTON_RIGHT_FACE_DOWN))  pad |= RC_BTN_B;
-        if (IsGamepadButtonDown(g, GAMEPAD_BUTTON_RIGHT_FACE_RIGHT)) pad |= RC_BTN_C;
-        if (IsGamepadButtonDown(g, GAMEPAD_BUTTON_MIDDLE_RIGHT))     pad |= RC_BTN_START;
+        if (IsGamepadButtonDown(g, GAMEPAD_BUTTON_LEFT_FACE_UP))    Pad |= RC_BTN_UP;
+        if (IsGamepadButtonDown(g, GAMEPAD_BUTTON_LEFT_FACE_DOWN))  Pad |= RC_BTN_DOWN;
+        if (IsGamepadButtonDown(g, GAMEPAD_BUTTON_LEFT_FACE_LEFT))  Pad |= RC_BTN_LEFT;
+        if (IsGamepadButtonDown(g, GAMEPAD_BUTTON_LEFT_FACE_RIGHT)) Pad |= RC_BTN_RIGHT;
+        if (IsGamepadButtonDown(g, GAMEPAD_BUTTON_RIGHT_FACE_LEFT))  Pad |= RC_BTN_A;
+        if (IsGamepadButtonDown(g, GAMEPAD_BUTTON_RIGHT_FACE_DOWN))  Pad |= RC_BTN_B;
+        if (IsGamepadButtonDown(g, GAMEPAD_BUTTON_RIGHT_FACE_RIGHT)) Pad |= RC_BTN_C;
+        if (IsGamepadButtonDown(g, GAMEPAD_BUTTON_MIDDLE_RIGHT))     Pad |= RC_BTN_START;
 
-        sx = GetGamepadAxisMovement(g, GAMEPAD_AXIS_LEFT_X);
-        sy = GetGamepadAxisMovement(g, GAMEPAD_AXIS_LEFT_Y);
-        if (sx <= -STICK_THRESHOLD) pad |= RC_BTN_LEFT;
-        if (sx >=  STICK_THRESHOLD) pad |= RC_BTN_RIGHT;
-        if (sy <= -STICK_THRESHOLD) pad |= RC_BTN_UP;
-        if (sy >=  STICK_THRESHOLD) pad |= RC_BTN_DOWN;
+        Sx = GetGamepadAxisMovement(g, GAMEPAD_AXIS_LEFT_X);
+        Sy = GetGamepadAxisMovement(g, GAMEPAD_AXIS_LEFT_Y);
+        if (Sx <= -STICK_THRESHOLD) Pad |= RC_BTN_LEFT;
+        if (Sx >=  STICK_THRESHOLD) Pad |= RC_BTN_RIGHT;
+        if (Sy <= -STICK_THRESHOLD) Pad |= RC_BTN_UP;
+        if (Sy >=  STICK_THRESHOLD) Pad |= RC_BTN_DOWN;
     }
 
-    if (pad && g_audio_ok) rc_js_resume_audio();
-    return (uint8_t)(keys | pad);
+    if (Pad && AudioOk) rc_JsResumeAudio();
+    return (uint8_t)(Keys | Pad);
 }
 
 /* --- Picture ------------------------------------------------------------- */
 
-static void draw_debug_panel(void)
+static void DrawDebugPanel(void)
 {
     enum { FONT = 10, LINE = 12, PAD = 4 };
-    char text[1024];
-    char *start, *p;
-    int lines = 1, y;
+    char Text[1024];
+    char *Start, *p;
+    int Lines = 1, y;
 
-    if (!rc__debug_panel(text, sizeof text)) return;
+    if (!rc__DebugPanel(Text, sizeof Text)) return;
 
-    for (p = text; *p; p++) if (*p == '\n' && p[1]) lines++;
-    DrawRectangle(0, 0, 232, lines * LINE + PAD * 2, (Color){ 0, 0, 0, 190 });
+    for (p = Text; *p; p++) if (*p == '\n' && p[1]) Lines++;
+    DrawRectangle(0, 0, 232, Lines * LINE + PAD * 2, (Color){ 0, 0, 0, 190 });
 
     y = PAD;
-    for (start = p = text; ; p++) {
+    for (Start = p = Text; ; p++) {
         if (*p == '\n' || *p == '\0') {
-            char end = *p;
+            char End = *p;
             *p = '\0';
-            DrawText(start, PAD, y, FONT, GREEN);
+            DrawText(Start, PAD, y, FONT, GREEN);
             y += LINE;
-            if (end == '\0' || p[1] == '\0') break;
-            start = p + 1;
+            if (End == '\0' || p[1] == '\0') break;
+            Start = p + 1;
         }
     }
 }
 
-static void present(bool new_picture)
+static void Present(bool NewPicture)
 {
-    int w, h, scale;
+    int w, h, Scale;
 
-    rc_js_measure();
-    w = rc_js_width();
-    h = rc_js_height();
+    rc_JsMeasure();
+    w = rc_JsWidth();
+    h = rc_JsHeight();
     if (w != GetScreenWidth() || h != GetScreenHeight()) SetWindowSize(w, h);
-    if (new_picture) UpdateTexture(g_texture, rc__display_rgba());
+    if (NewPicture) UpdateTexture(ScreenTexture, rc__DisplayRgba());
 
     w = GetScreenWidth();
     h = GetScreenHeight();
-    scale = w / RC_SCREEN_WIDTH < h / RC_SCREEN_HEIGHT ? w / RC_SCREEN_WIDTH : h / RC_SCREEN_HEIGHT;
-    if (scale < 1) scale = 1;
+    Scale = w / RC_SCREEN_WIDTH < h / RC_SCREEN_HEIGHT ? w / RC_SCREEN_WIDTH : h / RC_SCREEN_HEIGHT;
+    if (Scale < 1) Scale = 1;
 
     BeginDrawing();
     ClearBackground(BLACK);
-    DrawTexturePro(g_texture,
+    DrawTexturePro(ScreenTexture,
                    (Rectangle){ 0, 0, RC_SCREEN_WIDTH, RC_SCREEN_HEIGHT },
-                   (Rectangle){ (float)((w - RC_SCREEN_WIDTH * scale) / 2),
-                                (float)((h - RC_SCREEN_HEIGHT * scale) / 2),
-                                (float)(RC_SCREEN_WIDTH * scale),
-                                (float)(RC_SCREEN_HEIGHT * scale) },
+                   (Rectangle){ (float)((w - RC_SCREEN_WIDTH * Scale) / 2),
+                                (float)((h - RC_SCREEN_HEIGHT * Scale) / 2),
+                                (float)(RC_SCREEN_WIDTH * Scale),
+                                (float)(RC_SCREEN_HEIGHT * Scale) },
                    (Vector2){ 0, 0 }, 0.0f, WHITE);
-    draw_debug_panel();
+    DrawDebugPanel();
     EndDrawing();
 }
 
 /* --- Lifecycle ----------------------------------------------------------- */
 
-static void tick(void *unused)
+static void Tick(void *Unused)
 {
-    double now = emscripten_get_now();
-    double dt = now - g_last_time;
-    int steps = 0;
+    double Now = emscripten_get_now();
+    double Dt = Now - LastTime;
+    int Steps = 0;
 
-    (void)unused;
-    g_last_time = now;
-    if (dt > LONG_GAP_MS) dt = FRAME_MS;    /* returning from a hidden tab */
-    g_accumulator += dt;
+    (void)Unused;
+    LastTime = Now;
+    if (Dt > LONG_GAP_MS) Dt = FRAME_MS;    /* returning from a hidden tab */
+    Accumulator += Dt;
 
     /* The display and audio clocks differ slightly. Nudge game time so the audio
      * queue stays near its target instead of slowly running dry or overflowing. */
-    if (g_audio_ok && now - g_last_callback < AUDIO_ALIVE_MS) {
-        if (g_ring_count > TARGET_PAIRS + DRIFT_BAND) g_accumulator -= DRIFT_NUDGE_MS;
-        else if (g_ring_count + DRIFT_BAND < TARGET_PAIRS) g_accumulator += DRIFT_NUDGE_MS;
+    if (AudioOk && Now - LastCallback < AUDIO_ALIVE_MS) {
+        if (RingCount > TARGET_PAIRS + DRIFT_BAND) Accumulator -= DRIFT_NUDGE_MS;
+        else if (RingCount + DRIFT_BAND < TARGET_PAIRS) Accumulator += DRIFT_NUDGE_MS;
     }
 
-    while (g_accumulator >= FRAME_MS && steps < MAX_CATCH_UP) {
-        rc__run_game_frame();
-        g_accumulator -= FRAME_MS;
-        steps++;
+    while (Accumulator >= FRAME_MS && Steps < MAX_CATCH_UP) {
+        rc__RunGameFrame();
+        Accumulator -= FRAME_MS;
+        Steps++;
     }
-    if (g_accumulator >= FRAME_MS) g_accumulator = FRAME_MS / 2.0;
+    if (Accumulator >= FRAME_MS) Accumulator = FRAME_MS / 2.0;
 
-    present(steps > 0);
+    Present(Steps > 0);
 }
 
-void rc__platform_init(const char *title)
+void rc__PlatformInit(const char *Title)
 {
-    Image image = { 0 };
+    Image ScreenImage = { 0 };
 
-    rc_js_setup();
+    rc_JsSetup();
     SetTraceLogLevel(LOG_WARNING);
-    InitWindow(rc_js_width(), rc_js_height(), title);
+    InitWindow(rc_JsWidth(), rc_JsHeight(), Title);
     SetExitKey(KEY_NULL);
 
-    image.data = (void *)rc__display_rgba();
-    image.width = RC_SCREEN_WIDTH;
-    image.height = RC_SCREEN_HEIGHT;
-    image.mipmaps = 1;
-    image.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
-    g_texture = LoadTextureFromImage(image);
-    SetTextureFilter(g_texture, TEXTURE_FILTER_POINT);
+    ScreenImage.data = (void *)rc__DisplayRgba();
+    ScreenImage.width = RC_SCREEN_WIDTH;
+    ScreenImage.height = RC_SCREEN_HEIGHT;
+    ScreenImage.mipmaps = 1;
+    ScreenImage.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+    ScreenTexture = LoadTextureFromImage(ScreenImage);
+    SetTextureFilter(ScreenTexture, TEXTURE_FILTER_POINT);
 
     InitAudioDevice();
     if (IsAudioDeviceReady()) {
-        g_stream = LoadAudioStream(RC_AUDIO_RATE, 16, 2);
-        SetAudioStreamCallback(g_stream, audio_callback);
-        PlayAudioStream(g_stream);
-        g_audio_ok = true;
+        Stream = LoadAudioStream(RC_AUDIO_RATE, 16, 2);
+        SetAudioStreamCallback(Stream, StreamCallback);
+        PlayAudioStream(Stream);
+        AudioOk = true;
     }
 }
 
-void rc__platform_run(void)
+void rc__PlatformRun(void)
 {
-    g_last_time = emscripten_get_now();
-    g_accumulator = FRAME_MS / 2.0;     /* keeps vsync jitter away from a frame edge */
-    emscripten_set_main_loop_arg(tick, NULL, 0, 1);
+    LastTime = emscripten_get_now();
+    Accumulator = FRAME_MS / 2.0;       /* keeps vsync jitter away from a frame edge */
+    emscripten_set_main_loop_arg(Tick, NULL, 0, 1);
 }

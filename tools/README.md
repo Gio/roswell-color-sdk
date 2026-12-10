@@ -64,10 +64,10 @@ Palettes, DMG color schemes, fonts, tile sets, sprites, metatiles and scenes, ea
 - A **metatile** (`metatiles/<name>.json`) is a 16x16 background block: four cells (top-left, top-right,
   bottom-left, bottom-right), each a tile of its tile set and an attribute (palette, flips, priority). More than
   one set of four cells makes it an animation, `speed` ticks (1/60 s) a frame. It is art only: the library has no
-  call that stamps one, so a game copies its `Cells` into a layer with `rc_map_set()`.
+  call that stamps one, so a game copies its `Cells` into a layer with `rc_MapSet()`.
 - A **scene** (`scenes/<id>.json`) is a whole background screen: a map of up to 32x32 cells and the tiles it
   uses, up to 256 of them, which are the scene's own and not a tile set's. Load the tiles into a bank, bind it,
-  and `rc_map_load()` the `.Map`. `ART_SCENES[]` lists the scenes in the order `art.json` gives.
+  and `rc_MapLoad()` the `.Map`. `ART_SCENES[]` lists the scenes in the order `art.json` gives.
 - In C: `ART_PAL_<NAME>`, `ART_FONT_<NAME>_*`, `ART_TILES_<NAME>` (with `_COUNT`), `ART_SPRITE_<NAME>`,
   `ART_MT_<NAME>` and `ART_SCENE_<ID>`. A sprite or metatile also points at its tile set (`.Tiles`,
   `.TileCount`). `#include "art.h"`; the Makefile's `-Iinc` finds it.
@@ -88,7 +88,7 @@ Palettes, DMG color schemes, fonts, tile sets, sprites, metatiles and scenes, ea
 - A color scene or metatile can mix background palettes: a cell's palette number (0-7, the Palette spinner
   by the brush) picks the colors it is shown in. The "Palettes shown as" row of the scene and metatile editors
   says what each number shows: a palette or scheme of the project, or "(as preview)". A game binds the real ones
-  with `rc_bg_palette()`, so this is a note for the editor (kept as `bg_palettes` in the scene's or tile set's
+  with `rc_BgPalette()`, so this is a note for the editor (kept as `bg_palettes` in the scene's or tile set's
   file, never exported). A metatile uses its tile set's.
 - A **DMG project** (`"dmg": true` in `art.json`, File > DMG project in the editor) holds art for a DMG game.
   The editor holds it to one 256-tile slot of each layer group, so a tile set, a font or a scene holds up to
@@ -97,7 +97,7 @@ Palettes, DMG color schemes, fonts, tile sets, sprites, metatiles and scenes, ea
   `check` reports every attribute and tile count the art could not use as a DMG game, and the export writes
   no palettes, since a DMG game names no color (they stay in the project as the editor's preview). What it
   writes instead is `schemes.c`: `ART_DMG_SCHEMES`, the colors each scheme's shades stand for, for the
-  console to push with `rc_dmg_bg_colors()` and `rc_dmg_sprite_colors()`. The library holds none of them.
+  console to push with `rc_DmgBgColors()` and `rc_DmgSpriteColors()`. The library holds none of them.
 - A **scheme** is three ramps of four colors: the background's, sprite palette 0's and sprite palette 1's.
   The first three — **DMG greenscale**, **DMG grayscale** and **DMG inverted** — are the editor's own: every
   DMG project has them, they are in none of its files, and they cannot be renamed, recolored or deleted, so

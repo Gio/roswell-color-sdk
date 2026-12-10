@@ -32,8 +32,8 @@ reaches one 256-tile slot of each layer group, has no cell attributes, and has t
 start at shades 1, 2, 3. The editor holds its art to that, shows it in a DMG color scheme, and `check` reports
 anything the art could not do as a DMG game. Its palettes are not exported, since a DMG game names no
 color; they stay in the project as the editor's preview of the art. What it exports instead is the schemes,
-as ART_DMG_SCHEMES: the colors a shade stands for, for the console to push with rc_dmg_bg_colors() and
-rc_dmg_sprite_colors(). Three of those schemes are the editor's own, the same in every project and in none
+as ART_DMG_SCHEMES: the colors a shade stands for, for the console to push with rc_DmgBgColors() and
+rc_DmgSpriteColors(). Three of those schemes are the editor's own, the same in every project and in none
 of its files; a project can add schemes of its own after them (schemes/<s>.json, New > Scheme), and those are
 the ones it can change. The files are laid out the same either way: the flag is a budget, not a format, so a
 project can be made one and turned back.
@@ -43,7 +43,7 @@ The layout of an art project (all JSON, one file per thing; the lists in art.jso
                         "metatiles": [names], "scenes": [ids, in ART_SCENES order], "export": the C folder, "include": the art.h folder,
                         "dmg": true in a DMG project (left out of a color one)}
   palettes/<p>.json    {"name", "colors": 4 x "#rrggbb", shade 0..3}
-                       Exported as rc_color (5 bits a channel), so close colors may come out the same.
+                       Exported as rc_Color (5 bits a channel), so close colors may come out the same.
   schemes/<s>.json     {"name", "bg", "obp0", "obp1": each 4 x "#rrggbb", shade 0..3}
                        A DMG color scheme of the project's own, exported after the three the editor
                        holds, which are in every project and in none of its files.
@@ -79,7 +79,7 @@ The layout of an art project (all JSON, one file per thing; the lists in art.jso
   bg_palettes  (a scene or tile set, in a color project; left out when empty) up to 8 names, one for each
             background palette number 0..7 a cell can hold: the palette or scheme the editor shows the cells
             with that number in. "" or a missing entry is the preview. A game binds what each number really
-            holds with rc_bg_palette(), so this is a note of that for the editor; the export ignores it.
+            holds with rc_BgPalette(), so this is a note of that for the editor; the export ignores it.
             A metatile is shown through its tile set's.
 
 The export: art.h in the include folder, and in the C folder one file for each kind of thing, with every thing
@@ -359,7 +359,7 @@ def to_hex(c):
 
 
 def rgb15(c):
-    """An 8-bit RGB color as rc_color: red in bits 0..4, green 5..9, blue 10..14."""
+    """An 8-bit RGB color as rc_Color: red in bits 0..4, green 5..9, blue 10..14."""
     r, g, b = (int(v * 31 / 255 + 0.5) for v in c)
     return r | (g << 5) | (b << 10)
 
@@ -1091,12 +1091,12 @@ ART_H_PALETTES = ''' * PALETTES: ART_PAL_<NAME>
  *                           in order. Load all 4 into sprite palettes 0..3 (or 4..7).
  *'''
 ART_H_NO_PALETTES = ''' * PALETTES: none, in a DMG project. A DMG game names no color: it writes shade selectors
- *   and a color scheme turns them into colors, so rc_bg_palette(), rc_sprite_palette() and
- *   rc_palette_load() do nothing for it. The project's palettes are the editor's preview of the art.
+ *   and a color scheme turns them into colors, so rc_BgPalette(), rc_SpritePalette() and
+ *   rc_PaletteLoad() do nothing for it. The project's palettes are the editor's preview of the art.
  *
  * DMG SCHEMES (art_Scheme): ART_DMG_SCHEMES[ART_DMG_SCHEME_COUNT], the colors a shade stands for: a
  *   ramp of 4 for the background and one for each sprite palette, shade 0 first. ART_DMG_<NAME> is a
- *   scheme's place in the table. Push one with rc_dmg_bg_colors() and rc_dmg_sprite_colors(); which
+ *   scheme's place in the table. Push one with rc_DmgBgColors() and rc_DmgSpriteColors(); which
  *   one a DMG game is shown in is the console's business, not the game's.
  *'''
 ART_H_TOP = '''/* art.h - the game art as Roswell Color data.
@@ -1113,7 +1113,7 @@ ART_H_TOP = '''/* art.h - the game art as Roswell Color data.
  *   ART_FONT_TILES, ART_FONT_GLYPH, ART_FONT_W and the rest without a name are the first font.
  *
  * TILE SETS: ART_TILES_<NAME>[ART_TILES_<NAME>_COUNT * 16]
- *   const uint8_t data, 16 bytes per tile, ready for rc_bank_load(). Load a set into one bank. A set
+ *   const uint8_t data, 16 bytes per tile, ready for rc_BankLoad(). Load a set into one bank. A set
  *   over 256 tiles: bind slot 0 to tiles 0..255 and slot 1 to tiles 256.., and the map entries and
  *   sprite parts that need slot 1 already carry RC_MAP_SLOT1 / RC_SPRITE_SLOT1. A set can be bound for
  *   sprites, for the background, or both.
@@ -1132,7 +1132,7 @@ ART_H_TOP = '''/* art.h - the game art as Roswell Color data.
  *   so moving or deleting one renumbers the ones after it: export again and rebuild when you do.
  *
  * SCENES (art_Scene): ART_SCENE_<ID>, a tile set and a map each. Load the tiles into a bank, bind it,
- *   rc_map_load() the map. ART_SCENES lists them all, in art.json order (ART_SCENE_COUNT of them).
+ *   rc_MapLoad() the map. ART_SCENES lists them all, in art.json order (ART_SCENE_COUNT of them).
  */
 #ifndef ART_H
 #define ART_H
@@ -1151,7 +1151,7 @@ typedef struct art_Sprite {
     uint16_t TileCount;
 } art_Sprite;
 typedef struct art_Metatile {
-    const rc_map_entry *Cells;
+    const rc_MapEntry *Cells;
     uint8_t FrameCount;
     uint8_t Speed;
     const uint8_t *Tiles;   /* its tile set: ART_TILES_<SET> */
@@ -1161,7 +1161,7 @@ typedef struct art_Scene {
     const char *Id;
     const uint8_t *Tiles;
     uint16_t TileCount;
-    rc_map_data Map;
+    rc_MapData Map;
 } art_Scene;
 '''
 
@@ -1206,9 +1206,9 @@ def export_files(proj, src='assets'):
         H += ['', '/* ---- DMG schemes ---- */',
               'typedef struct art_Scheme {',
               '    const char *Name;',
-              '    rc_color Bg[RC_DMG_SHADES];     /* the background\'s ramp, shade 0 first */',
-              '    rc_color Obp0[RC_DMG_SHADES];   /* sprite palette 0\'s */',
-              '    rc_color Obp1[RC_DMG_SHADES];   /* sprite palette 1\'s */',
+              '    rc_Color Bg[RC_DMG_SHADES];     /* the background\'s ramp, shade 0 first */',
+              '    rc_Color Obp0[RC_DMG_SHADES];   /* sprite palette 0\'s */',
+              '    rc_Color Obp1[RC_DMG_SHADES];   /* sprite palette 1\'s */',
               '} art_Scheme;',
               '#define ART_DMG_SCHEME_COUNT %d' % len(proj.all_schemes())]
         H += ['#define %-22s %d' % ('ART_' + cid(x['name']), i) for i, x in enumerate(proj.all_schemes())]
@@ -1224,11 +1224,11 @@ def export_files(proj, src='assets'):
         put('schemes.c', c + '};\n')
     for p in [] if proj.dmg else proj.palettes:
         n, cols = 'ART_PAL_' + cid(p['name']), [rgb15(parse_hex(h)) for h in p['colors']]
-        H += ['extern const rc_color %s[4];       /* %s */' % (n, ' '.join(h.lower() for h in p['colors'])),
-              'extern const rc_color %s_SPR[4 * 3];' % n]
+        H += ['extern const rc_Color %s[4];       /* %s */' % (n, ' '.join(h.lower() for h in p['colors'])),
+              'extern const rc_Color %s_SPR[4 * 3];' % n]
         c = source('Palette %s.' % p['name'], 'palettes/%s.json' % p['name'])
-        c += 'const rc_color %s[4] = { %s };\n' % (n, ', '.join(hx(v, 4) for v in cols))
-        c += 'const rc_color %s_SPR[4 * 3] = {\n' % n + '\n'.join(
+        c += 'const rc_Color %s[4] = { %s };\n' % (n, ', '.join(hx(v, 4) for v in cols))
+        c += 'const rc_Color %s_SPR[4 * 3] = {\n' % n + '\n'.join(
             '    %s, /* %d: shades %s */' % (', '.join(hx(cols[i], 4) for i in s), k, ','.join(map(str, s)))
             for k, s in enumerate(SUBSETS)) + '\n};\n'
         put('palettes.c', c)
@@ -1288,7 +1288,7 @@ def export_files(proj, src='assets'):
         n, ts = 'ART_MT_' + cid(m['name']), 'ART_TILES_' + cid(m['tiles'])
         l = proper(n) + 'Cells'
         c = source('Metatile %s, drawn from tile set %s.' % (m['name'], m['tiles']), 'metatiles/%s.json' % m['name'])
-        c += 'static const rc_map_entry %s[%d] = { %s };\n' % (l, len(m['frames']) * 4, ',  '.join(
+        c += 'static const rc_MapEntry %s[%d] = { %s };\n' % (l, len(m['frames']) * 4, ',  '.join(
             ','.join(entry_c(e) for e in fr) for fr in m['frames']))
         c += 'const art_Metatile %s = { %s, %d, %d, %s, %s_COUNT };\n' % (n, l, len(m['frames']), m['speed'], ts, ts)
         put('metatiles.c', c)
@@ -1307,7 +1307,7 @@ def export_files(proj, src='assets'):
         what = c_comment('%s, %s' % (p['name'], p['when']) if p.get('when') else p['name'])
         c = source('Scene %s: %s.' % (p['id'], what), 'scenes/%s.json' % p['id'])
         c += tiles_c(l + 'Tiles', p['tiles'], static=True)
-        c += 'static const rc_map_entry %sMap[%d * %d] = {\n' % (l, mw, mh) + ',\n'.join(
+        c += 'static const rc_MapEntry %sMap[%d * %d] = {\n' % (l, mw, mh) + ',\n'.join(
             '    ' + ','.join(entry_c(e) for e in row) for row in p['map']) + '\n};\n'
         c += 'const art_Scene %s = { %s, %sTiles, %d, { %sMap, %d, %d } };\n' % (n, c_string(p['id']), l, len(p['tiles']), l, mw, mh)
         put('scenes.c', c)
@@ -1453,7 +1453,7 @@ def bg_slots(doc):
 def bg_ramps(proj, doc):
     """The 4 colors for each of the 8 background palette numbers, as the editor shows a cell: slot n is
     the palette doc['bg_palettes'][n] names, or the preview when it names none. The game binds what each
-    slot really holds with rc_bg_palette(), so this is the author's note of it. A DMG cell has no palette."""
+    slot really holds with rc_BgPalette(), so this is the author's note of it. A DMG cell has no palette."""
     prev = doc.get('preview', '')
     if proj.dmg:
         return [pal_cols(proj, prev)] * BG_SLOTS
@@ -2441,7 +2441,7 @@ class PaletteEditor(Editor):
             q = rgb15(parse_hex(h))
             for k, v in enumerate((q & 31, (q >> 5) & 31, (q >> 10) & 31)):
                 vs[k].set(str(v))
-            info.config(text='rc_color %s\nshown as %s' % (hx(q, 4), s))
+            info.config(text='rc_Color %s\nshown as %s' % (hx(q, 4), s))
         cv = self.spr
         cv.delete('all')
         cols = [shown(h) for h in pal['colors']]
@@ -2571,7 +2571,7 @@ def new_scheme(proj):
 class SchemeEditor(Editor):
     """The schemes a DMG game can be shown in: the three the editor holds, then the project's own. A
     scheme is three ramps of four colors - the background's, OBP0's and OBP1's - and the console pushes
-    one of them with rc_dmg_bg_colors() and rc_dmg_sprite_colors()."""
+    one of them with rc_DmgBgColors() and rc_DmgSpriteColors()."""
 
     def __init__(self, master, app, loc):
         super().__init__(master, app, loc)
@@ -2741,7 +2741,7 @@ class SchemeEditor(Editor):
         self.hexf.set_value(h)
         for k, v in enumerate((q & 31, (q >> 5) & 31, (q >> 10) & 31)):
             self.vs[k].set(str(v))
-        self.info.config(text='rc_color %s\nshown as %s' % (hx(q, 4), shown(h)))
+        self.info.config(text='rc_Color %s\nshown as %s' % (hx(q, 4), shown(h)))
         self.draw_preview()
         name, proj = x['name'], self.app.proj
         users = ['font ' + f['name'] for f in proj.fonts if f.get('preview') == name] + \

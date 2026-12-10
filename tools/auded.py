@@ -35,7 +35,7 @@ The layout of an audio project (all JSON, one file per thing; the lists in audio
                         "sweep_pace" 0..7, "sweep_dir" "up"|"down", "sweep_shift" 0..7 (the sweep works on CH1 only)
                 wave:   "wave" (a wave's name), "level" 100|50|25|0, "length" 0..256
                 noise:  "width" 15|7, "volume", "env_dir", "env_pace", "length" 0..64}
-              These are the console's rc_voice fields (rc_dev.h section 9). length 0 plays until stopped,
+              These are the console's rc_Voice fields (rc_dev.h section 9). length 0 plays until stopped,
               n plays n/256 s; env_pace n changes the volume by 1 every n/64 s; sweep_pace n changes the
               period by period >> sweep_shift every n/128 s.
   speed       frames a row lasts (60 frames = 1 s), 1..60, may have a fraction: row r starts on frame
@@ -51,7 +51,7 @@ The layout of an audio project (all JSON, one file per thing; the lists in audio
                              frequency x 128, the nearest the console has).
               "~C-4"         slide: change the pitch of the note playing without restarting it (CH1..CH3).
 
-Export: one rc_music per song and per sound effect (rc_dev.h section 11), and a small driver that plays
+Export: one rc_Music per song and per sound effect (rc_dev.h section 11), and a small driver that plays
 a song and sound effects together: a sound effect takes the channels it uses from the song until it ends.
 One C file per thing, the way the source is laid out: music/<name>.c, sounds/<name>.c, waves/<name>.c,
 and audio.c (the AUD_SONGS and AUD_SFXS tables) and audio_driver.c; audio.h, in the include folder,
@@ -198,7 +198,7 @@ def note_hz(n):
 
 
 def tone_period(n, kind):
-    """The rc_voice period that plays note n on a pulse (CH1, CH2) or the wave channel (CH3)."""
+    """The rc_Voice period that plays note n on a pulse (CH1, CH2) or the wave channel (CH3)."""
     top = 131072.0 if kind == 'pulse' else 65536.0
     return max(0, min(2047, int(round(2048 - top / note_hz(n)))))
 
@@ -328,7 +328,7 @@ def wave_level_of(vol):
 
 
 def voice(inst, n, vol, ch, wave_ok=True):
-    """The rc_voice (a dict of its nonzero fields, enum values as numbers) that plays note n with inst on
+    """The rc_Voice (a dict of its nonzero fields, enum values as numbers) that plays note n with inst on
     channel ch (0..3), at cell volume vol (None: the instrument's)."""
     kind, v = inst['type'], {}
 
@@ -502,7 +502,7 @@ def row_frame(r, speed):
 
 
 def tune_events(proj, tune, problems=None):
-    """The rc_music of a song or sound effect: (events, frame_count, loop_frame). An event is a dict:
+    """The rc_Music of a song or sound effect: (events, frame_count, loop_frame). An event is a dict:
     frame, ch (0..3), op ('play', 'stop', 'period' or 'wave'), and voice / value / wave (a name).
     Cells that cannot play are left out, and added to problems (a list), when given, as (row, channel, why)."""
     speed, rows = tune['speed'], tune['rows']
@@ -650,19 +650,19 @@ def voice_c(v):
     parts = []
     for k in VOICE_ORDER:
         if v.get(k):
-            parts.append('.%s = %s' % (k, VOICE_ENUMS[k][v[k]] if k in VOICE_ENUMS else v[k]))
+            parts.append('.%s = %s' % (k.title().replace('_', ''), VOICE_ENUMS[k][v[k]] if k in VOICE_ENUMS else v[k]))
     return '{ %s }' % ', '.join(parts) if parts else '{ 0 }'
 
 
 def event_c(e):
-    head = '.frame = %d, .channel = RC_%s, ' % (e['frame'], CHANNELS[e['ch']])
+    head = '.Frame = %d, .Channel = RC_%s, ' % (e['frame'], CHANNELS[e['ch']])
     if e['op'] == 'play':
-        return '{ %s.op = RC_MUSIC_PLAY, .voice = %s }' % (head, voice_c(e['voice']))
+        return '{ %s.Op = RC_MUSIC_PLAY, .Voice = %s }' % (head, voice_c(e['voice']))
     if e['op'] == 'stop':
-        return '{ %s.op = RC_MUSIC_STOP }' % head
+        return '{ %s.Op = RC_MUSIC_STOP }' % head
     if e['op'] == 'period':
-        return '{ %s.op = RC_MUSIC_PERIOD, .value = %d }' % (head, e['value'])
-    return '{ %s.op = RC_MUSIC_WAVE, .wave = AUD_WAVE_%s }' % (head, cid(e['wave']))
+        return '{ %s.Op = RC_MUSIC_PERIOD, .Value = %d }' % (head, e['value'])
+    return '{ %s.Op = RC_MUSIC_WAVE, .Wave = AUD_WAVE_%s }' % (head, cid(e['wave']))
 
 
 def c_comment(s):
@@ -671,15 +671,15 @@ def c_comment(s):
 
 AUDIO_H_TOP = '''/* %s from %s - do not edit; edit the audio and export again.
  *
- * Songs and sound effects are rc_music (rc_dev.h section 11). Play them with the driver below, which
+ * Songs and sound effects are rc_Music (rc_dev.h section 11). Play them with the driver below, which
  * lets a sound effect take the channels it uses from the song until it ends:
  *
  *     aud_MusicPlay(&AUD_SONG_TITLE);   // in a frame function:
  *     aud_SfxPlay(&AUD_SFX_BLIP);
  *     aud_Update();                      // once every frame
  *
- * rc_music_play() plays a song by itself too, but then sound effects are not kept apart from it, so
- * use one or the other. AUD_WAVE_<NAME> are the waves (16 bytes for rc_audio_wave).
+ * rc_MusicPlay() plays a song by itself too, but then sound effects are not kept apart from it, so
+ * use one or the other. AUD_WAVE_<NAME> are the waves (16 bytes for rc_AudioWave).
  */
 #ifndef AUDIO_H
 #define AUDIO_H
@@ -700,7 +700,7 @@ DRIVER_C = r'''/* %s - do not edit; it is written by every export.
 #define AUD_SLOTS 4
 
 typedef struct aud_Player {
-    const rc_music *m;
+    const rc_Music *m;
     uint32_t Next;      /* the next event to run */
     uint32_t Frame;     /* the frame to run next */
     unsigned Mask;      /* channels it plays: 1 << RC_CH1 .. 1 << RC_CH4 */
@@ -722,32 +722,32 @@ static unsigned SfxOwned(void)
 
 static void LoadWave(const uint8_t *w)
 {
-    rc_audio_wave(w);
+    rc_AudioWave(w);
     LoadedWave = w;
 }
 
-static void Run(const rc_music_event *e)
+static void Run(const rc_MusicEvent *e)
 {
-    switch (e->op) {
-    case RC_MUSIC_PLAY:   rc_audio_play(e->channel, &e->voice); break;
-    case RC_MUSIC_STOP:   rc_audio_stop(e->channel); break;
-    case RC_MUSIC_PERIOD: rc_audio_period(e->channel, e->value); break;
-    case RC_MUSIC_PAN:    rc_audio_pan(e->channel, e->value); break;
-    case RC_MUSIC_WAVE:   LoadWave(e->wave); break;
+    switch (e->Op) {
+    case RC_MUSIC_PLAY:   rc_AudioPlay(e->Channel, &e->Voice); break;
+    case RC_MUSIC_STOP:   rc_AudioStop(e->Channel); break;
+    case RC_MUSIC_PERIOD: rc_AudioPeriod(e->Channel, e->Value); break;
+    case RC_MUSIC_PAN:    rc_AudioPan(e->Channel, e->Value); break;
+    case RC_MUSIC_WAVE:   LoadWave(e->Wave); break;
     default: break;
     }
 }
 
-void aud_MusicPlay(const rc_music *Song)
+void aud_MusicPlay(const rc_Music *Song)
 {
     aud_MusicStop();
-    if (!Song || !Song->events)
+    if (!Song || !Song->Events)
         return;
     Music.m = Song;
     Music.Next = Music.Frame = 0;
     Music.Mask = 0;
-    for (uint32_t i = 0; i < Song->event_count; i++)
-        Music.Mask |= 1u << Song->events[i].channel;
+    for (uint32_t i = 0; i < Song->EventCount; i++)
+        Music.Mask |= 1u << Song->Events[i].Channel;
     MusicWave = 0;
 }
 
@@ -758,7 +758,7 @@ void aud_MusicStop(void)
     unsigned Keep = SfxOwned();
     for (int Ch = RC_CH1; Ch <= RC_CH4; Ch++)
         if ((Music.Mask >> Ch & 1) && !(Keep >> Ch & 1))
-            rc_audio_stop(Ch);
+            rc_AudioStop(Ch);
     Music.m = 0;
 }
 
@@ -767,13 +767,13 @@ bool aud_MusicPlaying(void)
     return Music.m != 0;
 }
 
-void aud_SfxPlay(const rc_music *Effect)
+void aud_SfxPlay(const rc_Music *Effect)
 {
-    if (!Effect || !Effect->events)
+    if (!Effect || !Effect->Events)
         return;
     unsigned Mask = 0;
-    for (uint32_t i = 0; i < Effect->event_count; i++)
-        Mask |= 1u << Effect->events[i].channel;
+    for (uint32_t i = 0; i < Effect->EventCount; i++)
+        Mask |= 1u << Effect->Events[i].Channel;
     int Slot = 0;
     for (int i = 0; i < AUD_SLOTS; i++) {
         Sfx[i].Mask &= ~Mask;           /* the new one takes these channels */
@@ -795,7 +795,7 @@ void aud_SfxStop(void)
             continue;
         for (int Ch = RC_CH1; Ch <= RC_CH4; Ch++)
             if (Sfx[i].Mask >> Ch & 1)
-                rc_audio_stop(Ch);
+                rc_AudioStop(Ch);
         Sfx[i].m = 0;
     }
 }
@@ -813,28 +813,28 @@ void aud_Stop(void)
 
 static void StepMusic(void)
 {
-    const rc_music *m = Music.m;
+    const rc_Music *m = Music.m;
     if (!m)
         return;
-    if (Music.Frame >= m->frame_count) {        /* the end: go back around, or stop */
-        if (m->loop_frame < 0 || (uint32_t)m->loop_frame >= m->frame_count) {
+    if (Music.Frame >= m->FrameCount) {        /* the end: go back around, or stop */
+        if (m->LoopFrame < 0 || (uint32_t)m->LoopFrame >= m->FrameCount) {
             aud_MusicStop();
             return;
         }
-        Music.Frame = (uint32_t)m->loop_frame;
+        Music.Frame = (uint32_t)m->LoopFrame;
         Music.Next = 0;
-        while (Music.Next < m->event_count && m->events[Music.Next].frame < Music.Frame)
+        while (Music.Next < m->EventCount && m->Events[Music.Next].Frame < Music.Frame)
             Music.Next++;
     }
     unsigned Owned = SfxOwned();
-    while (Music.Next < m->event_count && m->events[Music.Next].frame <= Music.Frame) {
-        const rc_music_event *e = &m->events[Music.Next++];
-        if (e->op == RC_MUSIC_WAVE) {
-            MusicWave = e->wave;
+    while (Music.Next < m->EventCount && m->Events[Music.Next].Frame <= Music.Frame) {
+        const rc_MusicEvent *e = &m->Events[Music.Next++];
+        if (e->Op == RC_MUSIC_WAVE) {
+            MusicWave = e->Wave;
             if (!(Owned >> RC_CH3 & 1))
-                LoadWave(e->wave);
-        } else if (!(Owned >> e->channel & 1)) {
-            if (e->channel == RC_CH3 && e->op == RC_MUSIC_PLAY && MusicWave && LoadedWave != MusicWave)
+                LoadWave(e->Wave);
+        } else if (!(Owned >> e->Channel & 1)) {
+            if (e->Channel == RC_CH3 && e->Op == RC_MUSIC_PLAY && MusicWave && LoadedWave != MusicWave)
                 LoadWave(MusicWave);
             Run(e);
         }
@@ -844,17 +844,17 @@ static void StepMusic(void)
 
 static void StepSfx(aud_Player *p)
 {
-    const rc_music *m = p->m;
-    if (p->Frame >= m->frame_count) {           /* the end: give the channels back */
+    const rc_Music *m = p->m;
+    if (p->Frame >= m->FrameCount) {           /* the end: give the channels back */
         for (int Ch = RC_CH1; Ch <= RC_CH4; Ch++)
             if (p->Mask >> Ch & 1)
-                rc_audio_stop(Ch);
+                rc_AudioStop(Ch);
         p->m = 0;
         return;
     }
-    while (p->Next < m->event_count && m->events[p->Next].frame <= p->Frame) {
-        const rc_music_event *e = &m->events[p->Next++];
-        if (p->Mask >> e->channel & 1)
+    while (p->Next < m->EventCount && m->Events[p->Next].Frame <= p->Frame) {
+        const rc_MusicEvent *e = &m->Events[p->Next++];
+        if (p->Mask >> e->Channel & 1)
             Run(e);
     }
     p->Frame++;
@@ -871,10 +871,10 @@ void aud_Update(void)
 
 DRIVER_H = '''
 /* The driver (audio_driver.c). Call aud_Update() once a frame, from the frame function. */
-void aud_MusicPlay(const rc_music *Song);   /* from its start, replacing the song playing; NULL stops */
+void aud_MusicPlay(const rc_Music *Song);   /* from its start, replacing the song playing; NULL stops */
 void aud_MusicStop(void);                   /* stops the song and the channels it plays */
 bool aud_MusicPlaying(void);                /* false once a song that does not loop has ended */
-void aud_SfxPlay(const rc_music *Effect);   /* starts a sound effect; it takes the channels it uses */
+void aud_SfxPlay(const rc_Music *Effect);   /* starts a sound effect; it takes the channels it uses */
 void aud_SfxStop(void);                     /* stops every sound effect */
 bool aud_SfxPlaying(void);
 void aud_Stop(void);                         /* stops everything */
@@ -899,12 +899,12 @@ def tune_c(proj, kind, t):
         '' if t['speed'] == 1 else 's', frames / 60.0,
         ', loops to frame %d' % lf if lf >= 0 else '', ' '.join(CHANNELS[c] for c in channels_used(events)) or 'none')]
     if events:
-        out.append('static const rc_music_event %s[%d] = {' % (arr, len(events)))
+        out.append('static const rc_MusicEvent %s[%d] = {' % (arr, len(events)))
         out += ['    %s,' % event_c(e) for e in events]
         out.append('};')
-        out.append('const rc_music %s = { %s, %d, %d, %s };' % (sym, arr, len(events), frames, loop))
+        out.append('const rc_Music %s = { %s, %d, %d, %s };' % (sym, arr, len(events), frames, loop))
     else:
-        out.append('const rc_music %s = { 0, 0, %d, %s };' % (sym, frames, loop))
+        out.append('const rc_Music %s = { 0, 0, %d, %s };' % (sym, frames, loop))
     return '\n'.join(out) + '\n'
 
 
@@ -921,8 +921,8 @@ def export_files(proj, src='audio'):
         h.append('/* %s (%s/<name>.c), in the order of %s (a list of %d). */' % (
             'Songs' if kind == 'song' else 'Sound effects', folder, 'AUD_%sS' % word, len(tunes)))
         h.append('#define AUD_%s_COUNT %d' % (word, len(tunes)))
-        h += ['extern const rc_music AUD_%s_%s;' % (word, cid(t['name'])) for t in tunes]
-        h.append('extern const rc_music *const AUD_%sS[%s];%s' % (
+        h += ['extern const rc_Music AUD_%s_%s;' % (word, cid(t['name'])) for t in tunes]
+        h.append('extern const rc_Music *const AUD_%sS[%s];%s' % (
             word, 'AUD_%s_COUNT' % word if tunes else '1', '' if tunes else '   /* none yet: { 0 } */'))
     h.append(DRIVER_H)
     h.append('#endif')
@@ -941,11 +941,11 @@ def export_files(proj, src='audio'):
         for t in tunes:
             files['%s/%s.c' % (folder, t['name'])] = top('%s/%s.json' % (folder, t['name'])) + tune_c(proj, kind, t)
         if tunes:
-            tables.append('const rc_music *const AUD_%sS[AUD_%s_COUNT] = {' % (word, word))
+            tables.append('const rc_Music *const AUD_%sS[AUD_%s_COUNT] = {' % (word, word))
             tables += ['    &AUD_%s_%s,' % (word, cid(t['name'])) for t in tunes]
             tables.append('};')
         else:
-            tables.append('const rc_music *const AUD_%sS[1] = { 0 };' % word)
+            tables.append('const rc_Music *const AUD_%sS[1] = { 0 };' % word)
     files['audio.c'] = '\n'.join(tables) + '\n'
     files['audio_driver.c'] = DRIVER_C % GENERATED
     return files, header
@@ -1149,7 +1149,7 @@ class Chan:
 
 
 def render(proj, events, frames, loop_frame=-1, seconds=None, master=7, start_frame=0, waves=None):
-    """The console's output for an rc_music played from start_frame, as floats (one sample a 1/44100 s,
+    """The console's output for an rc_Music played from start_frame, as floats (one sample a 1/44100 s,
     both sides the same). It runs for frames, or for seconds when given (going around the loop)."""
     waves = waves or {w['name']: wave_samples(w['samples']) for w in proj.waves}
     total = int(round(seconds * 60)) if seconds is not None else max(0, frames - start_frame)

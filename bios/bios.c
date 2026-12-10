@@ -91,7 +91,7 @@ static const uint8_t WORD[LETTERS] = { 4, 5, 6, 7, 5, 8 };      /* Z E N T E C *
 
 /* What the logo is shown in on a color console. A DMG game is shown in the scheme
  * being picked instead, so it never reads these. */
-static const rc_color COLORS[RC_BG_PALETTE_COLORS] = {
+static const rc_Color COLORS[RC_BG_PALETTE_COLORS] = {
     RC_RGB(31, 31, 31), RC_RGB(12, 20, 26), RC_RGB(4, 9, 15), RC_RGB(0, 0, 0)
 };
 
@@ -100,106 +100,106 @@ static const uint8_t STEPS[4][RC_DMG_SHADES] = {
     { 0, 0, 0, 0 }, { 0, 1, 1, 1 }, { 0, 1, 2, 2 }, { 0, 1, 2, 3 }
 };
 
-static int  g_t = -1;       /* the frame it is on, -1 before the first */
-static int  g_scheme;
-static bool g_done;
+static int  Now = -1;       /* the frame it is on, -1 before the first */
+static int  Scheme;
+static bool Done;
 
-static rc_color mix(rc_color from, rc_color to, int level)
+static rc_Color Mix(rc_Color From, rc_Color To, int Level)
 {
-    int r = (RC_COLOR_R(from) * (255 - level) + RC_COLOR_R(to) * level) / 255;
-    int g = (RC_COLOR_G(from) * (255 - level) + RC_COLOR_G(to) * level) / 255;
-    int b = (RC_COLOR_B(from) * (255 - level) + RC_COLOR_B(to) * level) / 255;
+    int r = (RC_COLOR_R(From) * (255 - Level) + RC_COLOR_R(To) * Level) / 255;
+    int g = (RC_COLOR_G(From) * (255 - Level) + RC_COLOR_G(To) * Level) / 255;
+    int b = (RC_COLOR_B(From) * (255 - Level) + RC_COLOR_B(To) * Level) / 255;
     return RC_RGB(r, g, b);
 }
 
 /* level 0 is a blank screen, 255 the logo in full. A DMG game writes shade
  * selectors and a color game writes colors; the other call does nothing. */
-static void paint(int level)
+static void Paint(int Level)
 {
-    rc_color c[RC_BG_PALETTE_COLORS];
+    rc_Color c[RC_BG_PALETTE_COLORS];
     int i;
 
-    if (rc_dmg()) {
-        const uint8_t *s = STEPS[level * 4 / 256];
-        rc_dmg_bg_shades(s[0], s[1], s[2], s[3]);
+    if (rc_Dmg()) {
+        const uint8_t *s = STEPS[Level * 4 / 256];
+        rc_DmgBgShades(s[0], s[1], s[2], s[3]);
         return;
     }
     for (i = 0; i < RC_BG_PALETTE_COLORS; i++)
-        c[i] = mix(COLORS[0], COLORS[i], level);
-    rc_bg_palette(0, c);
+        c[i] = Mix(COLORS[0], COLORS[i], Level);
+    rc_BgPalette(0, c);
 }
 
 /* The logo's own tiles and map. The console is reset when it hands over, so none
  * of this is left for the game to clear. */
-static void setup(bool picker)
+static void Setup(bool Picker)
 {
-    const int bank[1] = { TILE_COUNT };
-    rc_map_entry cell;
+    const int Bank[1] = { TILE_COUNT };
+    rc_MapEntry Cell;
     int i;
 
-    rc_banks_setup(bank, 1);
-    rc_bank_load(0, 0, TILES, TILE_COUNT);
-    rc_bg_bind(0, 0, 0);
-    cell.tile = 0;
-    cell.attr = 0;
-    rc_map_fill(RC_LAYER_BG, cell);
+    rc_BanksSetup(Bank, 1);
+    rc_BankLoad(0, 0, TILES, TILE_COUNT);
+    rc_BgBind(0, 0, 0);
+    Cell.Tile = 0;
+    Cell.Attr = 0;
+    rc_MapFill(RC_LAYER_BG, Cell);
     for (i = 0; i < LETTERS; i++) {
-        cell.tile = WORD[i];
-        rc_map_set(RC_LAYER_BG, LOGO_X + i, LOGO_Y, cell);
+        Cell.Tile = WORD[i];
+        rc_MapSet(RC_LAYER_BG, LOGO_X + i, LOGO_Y, Cell);
     }
-    if (picker)
+    if (Picker)
         for (i = 0; i < RC_DMG_SHADES; i++) {
-            cell.tile = (uint8_t)i;     /* tiles 0..3 are the shades, so the whole ramp shows */
-            rc_map_set(RC_LAYER_BG, SWATCH_X + i, SWATCH_Y, cell);
+            Cell.Tile = (uint8_t)i;     /* tiles 0..3 are the shades, so the whole ramp shows */
+            rc_MapSet(RC_LAYER_BG, SWATCH_X + i, SWATCH_Y, Cell);
         }
 }
 
-bool bios_frame(int scheme_count, bios_scheme_fn apply)
+bool bios_Frame(int SchemeCount, bios_SchemeFn Apply)
 {
-    bool picking;
-    int level;
+    bool Picking;
+    int Level;
 
-    if (g_done) return false;
-    if (g_t < 0) {
-        setup(scheme_count > 1);
-        g_t = 0;
-        if (apply && scheme_count > 0) apply(g_scheme);
+    if (Done) return false;
+    if (Now < 0) {
+        Setup(SchemeCount > 1);
+        Now = 0;
+        if (Apply && SchemeCount > 0) Apply(Scheme);
     }
 
     /* Hold A, B and C together and press Up or Down to cycle. Only a DMG game has
      * schemes to cycle: a color game names its own colors. */
-    picking = rc_dmg() && scheme_count > 1 &&
-              rc_held(RC_BTN_A) && rc_held(RC_BTN_B) && rc_held(RC_BTN_C);
-    if (picking) {
-        int d = rc_pressed(RC_BTN_DOWN) ? 1 : rc_pressed(RC_BTN_UP) ? -1 : 0;
+    Picking = rc_Dmg() && SchemeCount > 1 &&
+              rc_Held(RC_BTN_A) && rc_Held(RC_BTN_B) && rc_Held(RC_BTN_C);
+    if (Picking) {
+        int d = rc_Pressed(RC_BTN_DOWN) ? 1 : rc_Pressed(RC_BTN_UP) ? -1 : 0;
         if (d) {
-            g_scheme = (g_scheme + d + scheme_count) % scheme_count;
-            if (apply) apply(g_scheme);
+            Scheme = (Scheme + d + SchemeCount) % SchemeCount;
+            if (Apply) Apply(Scheme);
         }
     }
 
-    if (rc_pressed(RC_BTN_START))
-        g_t = TOTAL;                        /* skipped */
-    if (g_t >= TOTAL) {
-        g_done = true;
-        rc_reset();     /* a clean console for the game; the colors pushed for it are kept */
+    if (rc_Pressed(RC_BTN_START))
+        Now = TOTAL;                        /* skipped */
+    if (Now >= TOTAL) {
+        Done = true;
+        rc_Reset();     /* a clean console for the game; the colors pushed for it are kept */
         return false;
     }
-    level = g_t < FADE ? g_t * 255 / FADE :
-            g_t < FADE + HOLD ? 255 : (TOTAL - 1 - g_t) * 255 / FADE;
-    paint(level);
-    if (!(picking && g_t >= FADE && g_t < FADE + HOLD))
-        g_t++;                              /* the hold waits while the player picks */
+    Level = Now < FADE ? Now * 255 / FADE :
+            Now < FADE + HOLD ? 255 : (TOTAL - 1 - Now) * 255 / FADE;
+    Paint(Level);
+    if (!(Picking && Now >= FADE && Now < FADE + HOLD))
+        Now++;                              /* the hold waits while the player picks */
     return true;
 }
 
-int bios_scheme(void)
+int bios_Scheme(void)
 {
-    return g_scheme;
+    return Scheme;
 }
 
-void bios_again(void)
+void bios_Again(void)
 {
-    g_t = -1;
-    g_done = false;
+    Now = -1;
+    Done = false;
 }
