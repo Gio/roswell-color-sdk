@@ -115,7 +115,7 @@ compiles straight into your game.
 
 | Tool | What it does |
 | --- | --- |
-| [`tools/arted.py`](tools/arted.py) | Art editor: palettes, DMG color schemes, fonts, tile sets, sprites, metatiles and pictures |
+| [`tools/arted.py`](tools/arted.py) | Art editor: palettes, DMG color schemes, fonts, tile sets, sprites, metatiles and scenes |
 | [`tools/auded.py`](tools/auded.py) | Audio editor: songs, sound effects, instruments and waves, with a sample-accurate preview |
 
 ```sh
@@ -151,13 +151,13 @@ The first build looks for `lib/raylib/libraylib.web.a`. If it is missing it buil
 
 | Target | What it does |
 | --- | --- |
-| `make` / `make release` | Full build into `rcsdk-v1.0.0/` |
+| `make` / `make release` | Full build into `rcsdk-v1.1.0/` |
 | `make rcsdk` | Builds `librc.a` only |
 | `make raylib` | Fetches and builds raylib for the web |
 | `make tools` | Copies the editors into the SDK folder |
 | `make bios` | Copies the boot sequence: `bios.c` into `bios/`, `bios.h` in with the SDK's headers |
 | `make test` | Builds and runs the test programs under node |
-| `make dist` | Packs the SDK as `rcsdk-v1.0.0.tar.lz` |
+| `make dist` | Packs the SDK as `rcsdk-v1.1.0.tar.lz` |
 | `make clean` | Removes intermediate files, keeps raylib |
 | `make distclean` | Removes everything built or downloaded |
 
@@ -184,7 +184,7 @@ as a color game and as a DMG game, and compile `bios/bios.c` in the way a game d
 ### SDK layout
 
 ```
-rcsdk-v1.0.0/
+rcsdk-v1.1.0/
 ├── LICENSE
 ├── inc/
 │   ├── rcsdk/rc_dev.h

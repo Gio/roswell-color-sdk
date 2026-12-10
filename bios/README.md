@@ -6,10 +6,10 @@ game's shades look like.
 It is a folder of C source, not part of `librc.a`, and a game compiles it in:
 
 ```
-emcc -std=c99 -DRC_DMG -Iinc/rcsdk -Ibios game.c bios/bios.c lib/rcsdk/librc.a ...
+emcc -std=c99 -DRC_DMG -Iinc/rcsdk game.c bios/bios.c lib/rcsdk/librc.a ...
 ```
 
-Both files live here, header and source together, because the whole of it is yours to change.
+The source, `bios.c`, lives here; its header is `inc/rcsdk/bios.h`. The whole of it is yours to change.
 
 Build it with the same flags as the rest of the game. `-DRC_DMG` belongs on the command line, not in one
 file, the way `rc_dev.h` says of every file of a program: built without it the boot sequence still works,

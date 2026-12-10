@@ -1,30 +1,30 @@
 #!/usr/bin/env python3
-"""auded: a folder of game sound (a sound project) - the editor, and the export to Roswell Color C data.
+"""auded: a folder of game audio (an audio project) - the editor, and the export to Roswell Color C data.
 
-The sound project is the source of the game's music and sound effects: this edits, plays, checks and exports
+The audio project is the source of the game's music and sound effects: this edits, plays, checks and exports
 it. By default it is the project's assets/ folder (the folder above tools/, shared with the art project,
-whose files have other names), and it exports to data/sound/. Standard library only
+whose files have other names), and it exports to data/audio/. Standard library only
 (tkinter for the editor). It plays what it shows the way the console does: the preview is a copy of the
 console's 4 channels, sample for sample.
 
-    python tools/auded.py [sound dir]                      the editor
-    python tools/auded.py export [sound dir] [C out dir]   export to C       default C out dir: the project's
-    python tools/auded.py check [sound dir]                list the problems that would stop an export
-    python tools/auded.py new [sound dir] [C out dir]      make a blank sound project there
-    python tools/auded.py wav [sound dir] <tune> <file>    write a song or sound effect to a .wav file
+    python tools/auded.py [audio dir]                      the editor
+    python tools/auded.py export [audio dir] [C out dir]   export to C       default C out dir: the project's
+    python tools/auded.py check [audio dir]                list the problems that would stop an export
+    python tools/auded.py new [audio dir] [C out dir]      make a blank audio project there
+    python tools/auded.py wav [audio dir] <tune> <file>    write a song or sound effect to a .wav file
 
-The sound dir defaults to assets/. The editor opens the sound project in that folder; a folder that does
-not exist yet is made, with a blank sound project in it. File > Open folder switches to another (typed, or
+The audio dir defaults to assets/. The editor opens the audio project in that folder; a folder that does
+not exist yet is made, with a blank audio project in it. File > Open folder switches to another (typed, or
 picked with Browse). Each project keeps where it exports to in audio.json, relative to the project:
-"export" for the C files (a new one exports to data/sound beside it) and "include" for sound.h (inc beside it;
+"export" for the C files (a new one exports to data/audio beside it) and "include" for audio.h (inc beside it;
 the C finds it on the include path, -Iinc). File > Export folder changes the C folder; a C out dir given
 to `export` is used for that run only.
 File > Save writes the project and File > Export C writes the C, the way `export` does.
 Help > Keys lists the controls. export, check and wav need no display or Tk.
 
-The layout of a sound project (all JSON, one file per thing; the lists in audio.json give the order):
+The layout of an audio project (all JSON, one file per thing; the lists in audio.json give the order):
   audio.json             {"waves", "instruments", "music", "sounds": [names], "export": the C folder,
-                          "include": the sound.h folder}
+                          "include": the audio.h folder}
   waves/<name>.json      {"name", "samples": 32 hex digits}: a shape the wave channel (CH3) plays
   instruments/<name>.json  an instrument (below)
   music/<name>.json      {"name", "speed", "loop", "rows": [row]}: a song
@@ -54,7 +54,7 @@ The layout of a sound project (all JSON, one file per thing; the lists in audio.
 Export: one rc_music per song and per sound effect (rc_dev.h section 11), and a small driver that plays
 a song and sound effects together: a sound effect takes the channels it uses from the song until it ends.
 One C file per thing, the way the source is laid out: music/<name>.c, sounds/<name>.c, waves/<name>.c,
-and sound.c (the SND_SONGS and SND_SFXS tables) and sound_driver.c; sound.h, in the include folder,
+and audio.c (the AUD_SONGS and AUD_SFXS tables) and audio_driver.c; audio.h, in the include folder,
 declares them all. Instruments are not exported: their settings are in every note that uses them.
 """
 import copy
@@ -96,7 +96,7 @@ MAX_LENGTH = {'pulse': 64, 'wave': 256, 'noise': 64}
 MAX_SPEED = 60
 MAX_ROWS = 4096
 BLANK_ROW = ['', '', '', '']
-RESERVED_TUNES = ('COUNT',)                 # SND_SONG_COUNT, SND_SFX_COUNT
+RESERVED_TUNES = ('COUNT',)                 # AUD_SONG_COUNT, AUD_SFX_COUNT
 RATE = 44100                                # RC_AUDIO_RATE
 FRAME_SAMPLES = 735                         # RC_AUDIO_FRAME_SAMPLES
 NAME_RE = re.compile(r'^[A-Za-z][A-Za-z0-9_]*$')
@@ -110,19 +110,19 @@ def cid(s):
 
 # ================================================================ paths
 PROJECT_DIR = Path(__file__).resolve().parent.parent   # the game project: the folder above tools/
-DEFAULT_SOUND = PROJECT_DIR / 'assets'                 # the sound project when no folder is given
+DEFAULT_AUDIO = PROJECT_DIR / 'assets'                 # the audio project when no folder is given
 MUSIC_DIR, SOUNDS_DIR, WAVES_DIR = 'music', 'sounds', 'waves'   # the folders of songs, sound effects and waves
 INDEX = 'audio.json'                                   # the project's root file
 
 
 def default_export(root):
-    """Where a project in root exports to when its audio.json does not say: data/sound beside root, so the C goes
-    to data/sound/music, data/sound/sounds, data/sound/waves and data/sound itself."""
-    return Path(root).parent / 'data' / 'sound'
+    """Where a project in root exports to when its audio.json does not say: data/audio beside root, so the C goes
+    to data/audio/music, data/audio/sounds, data/audio/waves and data/audio itself."""
+    return Path(root).parent / 'data' / 'audio'
 
 
 def default_include(root):
-    """Where a project in root writes sound.h when its audio.json does not say: inc beside root."""
+    """Where a project in root writes audio.h when its audio.json does not say: inc beside root."""
     return Path(root).parent / 'inc'
 
 
@@ -360,7 +360,7 @@ def voice(inst, n, vol, ch, wave_ok=True):
 
 # ================================================================ the project
 class Project:
-    """A sound project in memory."""
+    """An audio project in memory."""
 
     def __init__(self, root):
         self.root = Path(root)
@@ -369,12 +369,12 @@ class Project:
 
     @classmethod
     def create(cls, root, out=None):
-        """Writes a blank sound project to root (made if missing), which must not have one yet: a triangle
+        """Writes a blank audio project to root (made if missing), which must not have one yet: a triangle
         wave, one instrument for each channel and an empty song. out is where it exports to (default:
         default_export). Returns it."""
         root = Path(root)
         if (root / INDEX).exists():
-            raise FileExistsError('%s already has a sound project (audio.json)' % root)
+            raise FileExistsError('%s already has an audio project (audio.json)' % root)
         p = cls.__new__(cls)
         p.root, p.files = root, set()
         p.settings = {'export': rel_path(out or default_export(root), root),
@@ -455,7 +455,7 @@ class Project:
         return Path(os.path.normpath(self.root / self.settings['export']))
 
     def include_dir(self):
-        """Where sound.h goes: the folder audio.json names in "include", relative to the project."""
+        """Where audio.h goes: the folder audio.json names in "include", relative to the project."""
         return Path(os.path.normpath(self.root / self.settings['include']))
 
     # ---- lookups
@@ -515,7 +515,7 @@ def tune_events(proj, tune, problems=None):
     for r, row in enumerate(rows):
         f = row_frame(r, speed)
         if r == loop:
-            loaded = None   # coming round again, the wave in Wave RAM may be a later one
+            loaded = None   # coming around again, the wave in Wave RAM may be a later one
         for ch in range(4):
             try:
                 c = parse_cell(row[ch])
@@ -662,230 +662,237 @@ def event_c(e):
         return '{ %s.op = RC_MUSIC_STOP }' % head
     if e['op'] == 'period':
         return '{ %s.op = RC_MUSIC_PERIOD, .value = %d }' % (head, e['value'])
-    return '{ %s.op = RC_MUSIC_WAVE, .wave = SND_WAVE_%s }' % (head, cid(e['wave']))
+    return '{ %s.op = RC_MUSIC_WAVE, .wave = AUD_WAVE_%s }' % (head, cid(e['wave']))
 
 
 def c_comment(s):
     return s.replace('*/', '* /')
 
 
-SOUND_H_TOP = '''/* %s from %s - do not edit; edit the sound and export again.
+AUDIO_H_TOP = '''/* %s from %s - do not edit; edit the audio and export again.
  *
  * Songs and sound effects are rc_music (rc_dev.h section 11). Play them with the driver below, which
  * lets a sound effect take the channels it uses from the song until it ends:
  *
- *     snd_music_play(&SND_SONG_TITLE);   // in a frame function:
- *     snd_sfx_play(&SND_SFX_BLIP);
- *     snd_update();                      // once every frame
+ *     aud_MusicPlay(&AUD_SONG_TITLE);   // in a frame function:
+ *     aud_SfxPlay(&AUD_SFX_BLIP);
+ *     aud_Update();                      // once every frame
  *
  * rc_music_play() plays a song by itself too, but then sound effects are not kept apart from it, so
- * use one or the other. SND_WAVE_<NAME> are the waves (16 bytes for rc_audio_wave).
+ * use one or the other. AUD_WAVE_<NAME> are the waves (16 bytes for rc_audio_wave).
  */
-#ifndef SOUND_H
-#define SOUND_H
+#ifndef AUDIO_H
+#define AUDIO_H
 
 #include "rc_dev.h"
 '''
 
 DRIVER_C = r'''/* %s - do not edit; it is written by every export.
  *
- * The sound driver: one song and up to 4 sound effects at a time. A sound effect owns the channels its
+ * The audio driver: one song and up to 4 sound effects at a time. A sound effect owns the channels its
  * events use from the moment it starts until it ends, and the song's events on those channels are
  * skipped meanwhile; when the sound effect ends, those channels stop and the song takes them back at its
  * next note there. A sound effect started on a channel another one owns takes it from that one.
  * The song's wave is put back in Wave RAM before its next note on CH3 if a sound effect changed it.
  */
-#include "sound.h"
+#include "audio.h"
 
-#define SND_SLOTS 4
+#define AUD_SLOTS 4
 
-typedef struct snd_player {
+typedef struct aud_Player {
     const rc_music *m;
-    uint32_t next;      /* the next event to run */
-    uint32_t frame;     /* the frame to run next */
-    unsigned mask;      /* channels it plays: 1 << RC_CH1 .. 1 << RC_CH4 */
-} snd_player;
+    uint32_t Next;      /* the next event to run */
+    uint32_t Frame;     /* the frame to run next */
+    unsigned Mask;      /* channels it plays: 1 << RC_CH1 .. 1 << RC_CH4 */
+} aud_Player;
 
-static snd_player music;
-static snd_player sfx[SND_SLOTS];
-static const uint8_t *music_wave;   /* the wave the song's CH3 notes want */
-static const uint8_t *loaded_wave;  /* what is in Wave RAM, as far as the driver knows */
+static aud_Player Music;
+static aud_Player Sfx[AUD_SLOTS];
+static const uint8_t *MusicWave;   /* the wave the song's CH3 notes want */
+static const uint8_t *LoadedWave;  /* what is in Wave RAM, as far as the driver knows */
 
-static unsigned sfx_owned(void)
+static unsigned SfxOwned(void)
 {
     unsigned m = 0;
-    for (int i = 0; i < SND_SLOTS; i++)
-        if (sfx[i].m)
-            m |= sfx[i].mask;
+    for (int i = 0; i < AUD_SLOTS; i++)
+        if (Sfx[i].m)
+            m |= Sfx[i].Mask;
     return m;
 }
 
-static void load_wave(const uint8_t *w)
+static void LoadWave(const uint8_t *w)
 {
     rc_audio_wave(w);
-    loaded_wave = w;
+    LoadedWave = w;
 }
 
-static void run(const rc_music_event *e)
+static void Run(const rc_music_event *e)
 {
     switch (e->op) {
     case RC_MUSIC_PLAY:   rc_audio_play(e->channel, &e->voice); break;
     case RC_MUSIC_STOP:   rc_audio_stop(e->channel); break;
     case RC_MUSIC_PERIOD: rc_audio_period(e->channel, e->value); break;
     case RC_MUSIC_PAN:    rc_audio_pan(e->channel, e->value); break;
-    case RC_MUSIC_WAVE:   load_wave(e->wave); break;
+    case RC_MUSIC_WAVE:   LoadWave(e->wave); break;
     default: break;
     }
 }
 
-void snd_music_play(const rc_music *song)
+void aud_MusicPlay(const rc_music *Song)
 {
-    snd_music_stop();
-    if (!song || !song->events)
+    aud_MusicStop();
+    if (!Song || !Song->events)
         return;
-    music.m = song;
-    music.next = music.frame = 0;
-    music.mask = 0;
-    for (uint32_t i = 0; i < song->event_count; i++)
-        music.mask |= 1u << song->events[i].channel;
-    music_wave = 0;
+    Music.m = Song;
+    Music.Next = Music.Frame = 0;
+    Music.Mask = 0;
+    for (uint32_t i = 0; i < Song->event_count; i++)
+        Music.Mask |= 1u << Song->events[i].channel;
+    MusicWave = 0;
 }
 
-void snd_music_stop(void)
+void aud_MusicStop(void)
 {
-    if (!music.m)
+    if (!Music.m)
         return;
-    unsigned keep = sfx_owned();
-    for (int ch = RC_CH1; ch <= RC_CH4; ch++)
-        if ((music.mask >> ch & 1) && !(keep >> ch & 1))
-            rc_audio_stop(ch);
-    music.m = 0;
+    unsigned Keep = SfxOwned();
+    for (int Ch = RC_CH1; Ch <= RC_CH4; Ch++)
+        if ((Music.Mask >> Ch & 1) && !(Keep >> Ch & 1))
+            rc_audio_stop(Ch);
+    Music.m = 0;
 }
 
-bool snd_music_playing(void)
+bool aud_MusicPlaying(void)
 {
-    return music.m != 0;
+    return Music.m != 0;
 }
 
-void snd_sfx_play(const rc_music *effect)
+void aud_SfxPlay(const rc_music *Effect)
 {
-    if (!effect || !effect->events)
+    if (!Effect || !Effect->events)
         return;
-    unsigned mask = 0;
-    for (uint32_t i = 0; i < effect->event_count; i++)
-        mask |= 1u << effect->events[i].channel;
-    int slot = 0;
-    for (int i = 0; i < SND_SLOTS; i++) {
-        sfx[i].mask &= ~mask;           /* the new one takes these channels */
-        if (sfx[i].m && !sfx[i].mask)
-            sfx[i].m = 0;
+    unsigned Mask = 0;
+    for (uint32_t i = 0; i < Effect->event_count; i++)
+        Mask |= 1u << Effect->events[i].channel;
+    int Slot = 0;
+    for (int i = 0; i < AUD_SLOTS; i++) {
+        Sfx[i].Mask &= ~Mask;           /* the new one takes these channels */
+        if (Sfx[i].m && !Sfx[i].Mask)
+            Sfx[i].m = 0;
     }
     /* 4 channels and 4 slots: with the new one's channels taken, a slot is free */
-    while (slot < SND_SLOTS - 1 && sfx[slot].m)
-        slot++;
-    sfx[slot].m = effect;
-    sfx[slot].next = sfx[slot].frame = 0;
-    sfx[slot].mask = mask;
+    while (Slot < AUD_SLOTS - 1 && Sfx[Slot].m)
+        Slot++;
+    Sfx[Slot].m = Effect;
+    Sfx[Slot].Next = Sfx[Slot].Frame = 0;
+    Sfx[Slot].Mask = Mask;
 }
 
-void snd_sfx_stop(void)
+void aud_SfxStop(void)
 {
-    for (int i = 0; i < SND_SLOTS; i++) {
-        if (!sfx[i].m)
+    for (int i = 0; i < AUD_SLOTS; i++) {
+        if (!Sfx[i].m)
             continue;
-        for (int ch = RC_CH1; ch <= RC_CH4; ch++)
-            if (sfx[i].mask >> ch & 1)
-                rc_audio_stop(ch);
-        sfx[i].m = 0;
+        for (int Ch = RC_CH1; Ch <= RC_CH4; Ch++)
+            if (Sfx[i].Mask >> Ch & 1)
+                rc_audio_stop(Ch);
+        Sfx[i].m = 0;
     }
 }
 
-bool snd_sfx_playing(void)
+bool aud_SfxPlaying(void)
 {
-    return sfx_owned() != 0;
+    return SfxOwned() != 0;
 }
 
-void snd_stop(void)
+void aud_Stop(void)
 {
-    snd_sfx_stop();
-    snd_music_stop();
+    aud_SfxStop();
+    aud_MusicStop();
 }
 
-static void step_music(void)
+static void StepMusic(void)
 {
-    const rc_music *m = music.m;
+    const rc_music *m = Music.m;
     if (!m)
         return;
-    if (music.frame >= m->frame_count) {        /* the end: go round, or stop */
+    if (Music.Frame >= m->frame_count) {        /* the end: go back around, or stop */
         if (m->loop_frame < 0 || (uint32_t)m->loop_frame >= m->frame_count) {
-            snd_music_stop();
+            aud_MusicStop();
             return;
         }
-        music.frame = (uint32_t)m->loop_frame;
-        music.next = 0;
-        while (music.next < m->event_count && m->events[music.next].frame < music.frame)
-            music.next++;
+        Music.Frame = (uint32_t)m->loop_frame;
+        Music.Next = 0;
+        while (Music.Next < m->event_count && m->events[Music.Next].frame < Music.Frame)
+            Music.Next++;
     }
-    unsigned owned = sfx_owned();
-    while (music.next < m->event_count && m->events[music.next].frame <= music.frame) {
-        const rc_music_event *e = &m->events[music.next++];
+    unsigned Owned = SfxOwned();
+    while (Music.Next < m->event_count && m->events[Music.Next].frame <= Music.Frame) {
+        const rc_music_event *e = &m->events[Music.Next++];
         if (e->op == RC_MUSIC_WAVE) {
-            music_wave = e->wave;
-            if (!(owned >> RC_CH3 & 1))
-                load_wave(e->wave);
-        } else if (!(owned >> e->channel & 1)) {
-            if (e->channel == RC_CH3 && e->op == RC_MUSIC_PLAY && music_wave && loaded_wave != music_wave)
-                load_wave(music_wave);
-            run(e);
+            MusicWave = e->wave;
+            if (!(Owned >> RC_CH3 & 1))
+                LoadWave(e->wave);
+        } else if (!(Owned >> e->channel & 1)) {
+            if (e->channel == RC_CH3 && e->op == RC_MUSIC_PLAY && MusicWave && LoadedWave != MusicWave)
+                LoadWave(MusicWave);
+            Run(e);
         }
     }
-    music.frame++;
+    Music.Frame++;
 }
 
-static void step_sfx(snd_player *p)
+static void StepSfx(aud_Player *p)
 {
     const rc_music *m = p->m;
-    if (p->frame >= m->frame_count) {           /* the end: give the channels back */
-        for (int ch = RC_CH1; ch <= RC_CH4; ch++)
-            if (p->mask >> ch & 1)
-                rc_audio_stop(ch);
+    if (p->Frame >= m->frame_count) {           /* the end: give the channels back */
+        for (int Ch = RC_CH1; Ch <= RC_CH4; Ch++)
+            if (p->Mask >> Ch & 1)
+                rc_audio_stop(Ch);
         p->m = 0;
         return;
     }
-    while (p->next < m->event_count && m->events[p->next].frame <= p->frame) {
-        const rc_music_event *e = &m->events[p->next++];
-        if (p->mask >> e->channel & 1)
-            run(e);
+    while (p->Next < m->event_count && m->events[p->Next].frame <= p->Frame) {
+        const rc_music_event *e = &m->events[p->Next++];
+        if (p->Mask >> e->channel & 1)
+            Run(e);
     }
-    p->frame++;
+    p->Frame++;
 }
 
-void snd_update(void)
+void aud_Update(void)
 {
-    step_music();
-    for (int i = 0; i < SND_SLOTS; i++)
-        if (sfx[i].m)
-            step_sfx(&sfx[i]);
+    StepMusic();
+    for (int i = 0; i < AUD_SLOTS; i++)
+        if (Sfx[i].m)
+            StepSfx(&Sfx[i]);
 }
 '''
 
 DRIVER_H = '''
-/* The driver (sound_driver.c). Call snd_update() once a frame, from the frame function. */
-void snd_music_play(const rc_music *song);   /* from its start, replacing the song playing; NULL stops */
-void snd_music_stop(void);                   /* stops the song and the channels it plays */
-bool snd_music_playing(void);                /* false once a song that does not loop has ended */
-void snd_sfx_play(const rc_music *effect);   /* starts a sound effect; it takes the channels it uses */
-void snd_sfx_stop(void);                     /* stops every sound effect */
-bool snd_sfx_playing(void);
-void snd_stop(void);                         /* stops everything */
-void snd_update(void);
+/* The driver (audio_driver.c). Call aud_Update() once a frame, from the frame function. */
+void aud_MusicPlay(const rc_music *Song);   /* from its start, replacing the song playing; NULL stops */
+void aud_MusicStop(void);                   /* stops the song and the channels it plays */
+bool aud_MusicPlaying(void);                /* false once a song that does not loop has ended */
+void aud_SfxPlay(const rc_music *Effect);   /* starts a sound effect; it takes the channels it uses */
+void aud_SfxStop(void);                     /* stops every sound effect */
+bool aud_SfxPlaying(void);
+void aud_Stop(void);                         /* stops everything */
+void aud_Update(void);
 '''
+
+
+def proper(symbol):
+    """The C name of something that is not exported constant data, from its UPPER_SNAKE_CASE symbol:
+    the module prefix stays lowercase, the rest is ProperCase. ART_SCENE_OLD_MILL -> art_SceneOldMill."""
+    head, *words = symbol.split('_')
+    return head.lower() + '_' + ''.join(w.capitalize() for w in words)
 
 
 def tune_c(proj, kind, t):
     events, frames, lf = tune_events(proj, t)
-    sym = 'SND_%s_%s' % ('SONG' if kind == 'song' else 'SFX', cid(t['name']))
-    arr = 'snd_%s_%s_events' % (kind, cid(t['name']).lower())
+    sym = 'AUD_%s_%s' % ('SONG' if kind == 'song' else 'SFX', cid(t['name']))
+    arr = proper(sym) + 'Events'
     loop = 'RC_MUSIC_NO_LOOP' if lf < 0 else str(lf)
     out = ['/* %s %s: %d rows of %s frame%s, %.2f s%s; channels %s */' % (
         'song' if kind == 'song' else 'sound effect', c_comment(t['name']), len(t['rows']), t['speed'],
@@ -901,51 +908,51 @@ def tune_c(proj, kind, t):
     return '\n'.join(out) + '\n'
 
 
-def export_files(proj, src='sound'):
-    """The export: ({file path in the export folder: text}, the text of sound.h). One file per song
-    (music/), sound effect (sounds/) and wave (waves/), and sound.c (the tables) and sound_driver.c;
-    sound.h goes in the include folder."""
+def export_files(proj, src='audio'):
+    """The export: ({file path in the export folder: text}, the text of audio.h). One file per song
+    (music/), sound effect (sounds/) and wave (waves/), and audio.c (the tables) and audio_driver.c;
+    audio.h goes in the include folder."""
     files = {}
-    h = [SOUND_H_TOP % (GENERATED, src)]
+    h = [AUDIO_H_TOP % (GENERATED, src)]
     h.append('/* Waves: 32 samples of 4 bits, high nibble first (waves/<name>.c). */')
-    h += ['extern const uint8_t SND_WAVE_%s[RC_WAVE_BYTES];' % cid(w['name']) for w in proj.waves]
+    h += ['extern const uint8_t AUD_WAVE_%s[RC_WAVE_BYTES];' % cid(w['name']) for w in proj.waves]
     for kind, tunes, word, folder in (('song', proj.songs, 'SONG', MUSIC_DIR), ('sfx', proj.sfx, 'SFX', SOUNDS_DIR)):
         h.append('')
         h.append('/* %s (%s/<name>.c), in the order of %s (a list of %d). */' % (
-            'Songs' if kind == 'song' else 'Sound effects', folder, 'SND_%sS' % word, len(tunes)))
-        h.append('#define SND_%s_COUNT %d' % (word, len(tunes)))
-        h += ['extern const rc_music SND_%s_%s;' % (word, cid(t['name'])) for t in tunes]
-        h.append('extern const rc_music *const SND_%sS[%s];%s' % (
-            word, 'SND_%s_COUNT' % word if tunes else '1', '' if tunes else '   /* none yet: { 0 } */'))
+            'Songs' if kind == 'song' else 'Sound effects', folder, 'AUD_%sS' % word, len(tunes)))
+        h.append('#define AUD_%s_COUNT %d' % (word, len(tunes)))
+        h += ['extern const rc_music AUD_%s_%s;' % (word, cid(t['name'])) for t in tunes]
+        h.append('extern const rc_music *const AUD_%sS[%s];%s' % (
+            word, 'AUD_%s_COUNT' % word if tunes else '1', '' if tunes else '   /* none yet: { 0 } */'))
     h.append(DRIVER_H)
     h.append('#endif')
     header = '\n'.join(h) + '\n'
 
     def top(rel):
-        return '/* %s from %s/%s - do not edit. */\n#include "sound.h"\n\n' % (GENERATED, src, rel)
+        return '/* %s from %s/%s - do not edit. */\n#include "audio.h"\n\n' % (GENERATED, src, rel)
 
     for x in proj.waves:
         b = wave_bytes(wave_samples(x['samples']))
         files['%s/%s.c' % (WAVES_DIR, x['name'])] = top('%s/%s.json' % (WAVES_DIR, x['name'])) + \
-            'const uint8_t SND_WAVE_%s[RC_WAVE_BYTES] = { %s };\n' % (cid(x['name']), ', '.join(hx(v) for v in b))
+            'const uint8_t AUD_WAVE_%s[RC_WAVE_BYTES] = { %s };\n' % (cid(x['name']), ', '.join(hx(v) for v in b))
 
     tables = [top(INDEX).rstrip('\n'), '']
     for kind, tunes, word, folder in (('song', proj.songs, 'SONG', MUSIC_DIR), ('sfx', proj.sfx, 'SFX', SOUNDS_DIR)):
         for t in tunes:
             files['%s/%s.c' % (folder, t['name'])] = top('%s/%s.json' % (folder, t['name'])) + tune_c(proj, kind, t)
         if tunes:
-            tables.append('const rc_music *const SND_%sS[SND_%s_COUNT] = {' % (word, word))
-            tables += ['    &SND_%s_%s,' % (word, cid(t['name'])) for t in tunes]
+            tables.append('const rc_music *const AUD_%sS[AUD_%s_COUNT] = {' % (word, word))
+            tables += ['    &AUD_%s_%s,' % (word, cid(t['name'])) for t in tunes]
             tables.append('};')
         else:
-            tables.append('const rc_music *const SND_%sS[1] = { 0 };' % word)
-    files['sound.c'] = '\n'.join(tables) + '\n'
-    files['sound_driver.c'] = DRIVER_C % GENERATED
+            tables.append('const rc_music *const AUD_%sS[1] = { 0 };' % word)
+    files['audio.c'] = '\n'.join(tables) + '\n'
+    files['audio_driver.c'] = DRIVER_C % GENERATED
     return files, header
 
 
 def export(proj, out=None, inc=None):
-    """Checks, then writes the C to out and sound.h to inc (defaults: the project's folders). Returns
+    """Checks, then writes the C to out and audio.h to inc (defaults: the project's folders). Returns
     (problems, files written, stale files removed); with problems nothing is written."""
     bad = check(proj)
     if bad:
@@ -954,11 +961,11 @@ def export(proj, out=None, inc=None):
     inc = Path(inc) if inc else proj.include_dir()
     files, header = export_files(proj, source_name(proj.root, out))
     written = [n for n, text in files.items() if write_text(out / n, text)]
-    if write_text(inc / 'sound.h', header):
-        written.append(rel_path(inc / 'sound.h', out))
+    if write_text(inc / 'audio.h', header):
+        written.append(rel_path(inc / 'audio.h', out))
     # a thing that was renamed or deleted leaves its old file behind, and so do earlier layouts
-    # (sound_songs.c, sound_sfx.c, sound_waves.c, sounds/sound.h); only files this tool wrote go
-    removed, keep = [], (inc / 'sound.h').resolve()
+    # (sound.c, sound_driver.c, sound_songs.c, sound_sfx.c, sound_waves.c, sounds/sound.h); only files this tool wrote go
+    removed, keep = [], (inc / 'audio.h').resolve()
     for sub in ('', MUSIC_DIR, SOUNDS_DIR, WAVES_DIR):
         d = out / sub
         for f in sorted(d.glob('*.[ch]')) if d.is_dir() else []:
@@ -1143,7 +1150,7 @@ class Chan:
 
 def render(proj, events, frames, loop_frame=-1, seconds=None, master=7, start_frame=0, waves=None):
     """The console's output for an rc_music played from start_frame, as floats (one sample a 1/44100 s,
-    both sides the same). It runs for frames, or for seconds when given (going round the loop)."""
+    both sides the same). It runs for frames, or for seconds when given (going around the loop)."""
     waves = waves or {w['name']: wave_samples(w['samples']) for w in proj.waves}
     total = int(round(seconds * 60)) if seconds is not None else max(0, frames - start_frame)
     n = total * FRAME_SAMPLES
@@ -1175,7 +1182,7 @@ def render(proj, events, frames, loop_frame=-1, seconds=None, master=7, start_fr
             c.render(s, s + FRAME_SAMPLES, diff, direct, 0)
         f += 1
         if f >= frames:
-            if loop_frame < 0:          # the end: the driver stops the channels, as snd_update() does
+            if loop_frame < 0:          # the end: the driver stops the channels, as aud_Update() does
                 if seconds is None:
                     break
                 for c in chans:
@@ -1254,9 +1261,9 @@ def describe_instrument(inst, ch=None):
     return ' '.join(out)
 
 
-# ================================================================ playing sound
+# ================================================================ playing audio
 class Player:
-    """Plays samples on the computer's speakers, one sound at a time. It writes them to a .wav file and
+    """Plays samples on the computer's speakers, one piece of audio at a time. It writes them to a .wav file and
     hands that to the system: winsound on Windows, afplay on macOS, aplay / paplay elsewhere."""
 
     def __init__(self):
@@ -1290,13 +1297,13 @@ class Player:
                     return None
                 except FileNotFoundError:
                     continue
-            return 'no program to play sound with (tried %s)' % ', '.join(c[0] for c in cmds)
-        except Exception as ex:     # a sound device that is missing or busy should not stop the editor
+            return 'no program to play audio with (tried %s)' % ', '.join(c[0] for c in cmds)
+        except Exception as ex:     # an audio device that is missing or busy should not stop the editor
             self.started = 0.0
             return str(ex)
 
     def elapsed(self):
-        """Seconds since the sound started, or None when nothing is playing."""
+        """Seconds since the audio started, or None when nothing is playing."""
         if not self.started:
             return None
         t = time.monotonic() - self.started
@@ -1330,7 +1337,7 @@ PIANO.update({'i': 24, '9': 25, 'o': 26, '0': 27, 'p': 28})
 TEXT_INPUTS = {'Entry', 'TEntry', 'Spinbox', 'TSpinbox', 'TCombobox', 'Listbox', 'Text', 'Treeview'}
 
 KEYS = """Everywhere
-  Ctrl+S save   Ctrl+E export C   Ctrl+Z undo   Ctrl+Y redo   F8 stop the sound
+  Ctrl+S save   Ctrl+E export C   Ctrl+Z undo   Ctrl+Y redo   F8 stop the audio
 
 A song or sound effect (the grid of rows: CH1 pulse with sweep, CH2 pulse, CH3 wave, CH4 noise)
   Arrows, Page Up/Down, Home/End   move     Tab / Shift+Tab   next / previous channel
@@ -1590,7 +1597,7 @@ def inst_ops(app):
 
 def reserved_tune(name):
     if cid(name) in RESERVED_TUNES:
-        return 'That name is taken by the C export (SND_SONG_COUNT, SND_SFX_COUNT).'
+        return 'That name is taken by the C export (AUD_SONG_COUNT, AUD_SFX_COUNT).'
     return None
 
 
@@ -1688,9 +1695,9 @@ def tunes_page(master, app, loc, kind):
                      '%s/%d' % (kind, i), lambda t=t: app.play_tune(t, 0)))
     if kind == 'song':
         text = ('Music: 4 channels of notes, row by row. A song loops back to its loop row at its end. In the game, '
-                'snd_music_play(&SND_SONG_<NAME>) starts one.')
+                'aud_MusicPlay(&AUD_SONG_<NAME>) starts one.')
     else:
-        text = ('Sound effects play once. In the game, snd_sfx_play(&SND_SFX_<NAME>) starts one: it takes the channels '
+        text = ('Sound effects play once. In the game, aud_SfxPlay(&AUD_SFX_<NAME>) starts one: it takes the channels '
                 'it uses from the song until it ends.')
     return ListPage(master, app, loc, 'Songs' if kind == 'song' else 'Sound effects', text, rows, lambda: tune_ops(app, kind).new())
 
@@ -2406,7 +2413,7 @@ class TuneEditor(Editor):
         ttk.Separator(e, orient='vertical').pack(side='left', fill='y', padx=z(10))
         ttk.Button(e, text='Play', command=lambda: self.play(0)).pack(side='left', padx=1)
         ttk.Button(e, text='Play from cursor', command=lambda: self.play(self.grid_.row)).pack(side='left', padx=1)
-        ttk.Button(e, text='Stop', command=app.stop_sound).pack(side='left', padx=1)
+        ttk.Button(e, text='Stop', command=app.stop_audio).pack(side='left', padx=1)
         self.follow = tk.BooleanVar(value=self.st.get('follow', True))
         ttk.Checkbutton(e, text='Follow', variable=self.follow, command=lambda: self.st.update(follow=self.follow.get())
                         ).pack(side='left', padx=z(8))
@@ -2533,7 +2540,7 @@ class TuneEditor(Editor):
 
     def toggle_play(self):
         if self.app.player.elapsed() is not None:
-            self.app.stop_sound()
+            self.app.stop_audio()
         else:
             self.play(self.grid_.row)
 
@@ -2563,7 +2570,7 @@ def make_editor(master, app, loc):
 
 # ================================================================ the project's folder
 def open_project(folder):
-    """The sound project in folder: (Project, False), or (Project, True) when there was none and a blank one
+    """The audio project in folder: (Project, False), or (Project, True) when there was none and a blank one
     was made, the folder too if it did not exist."""
     folder = Path(folder)
     if (folder / INDEX).exists():
@@ -2574,17 +2581,17 @@ def open_project(folder):
 
 
 class FolderDialog:
-    """Asks for the sound project's folder, typed or picked with Browse. wait() returns it (a Path) or None."""
+    """Asks for the audio project's folder, typed or picked with Browse. wait() returns it (a Path) or None."""
 
-    def __init__(self, root, initial, title='Sound folder'):
+    def __init__(self, root, initial, title='Audio folder'):
         self.result = None
         w = self.w = tk.Toplevel(root)
         w.title(title)
         w.resizable(True, False)
         f = ttk.Frame(w, padding=12)
         f.pack(fill='both', expand=True)
-        ttk.Label(f, text='The folder the sound lives in: its JSON files are kept there. A folder that does not '
-                  'exist yet is made, with a blank sound project in it.', wraplength=560, justify='left'
+        ttk.Label(f, text='The folder the audio lives in: its JSON files are kept there. A folder that does not '
+                  'exist yet is made, with a blank audio project in it.', wraplength=560, justify='left'
                   ).grid(row=0, column=0, columnspan=2, sticky='w', pady=(0, 8))
         self.var = tk.StringVar(value=initial or '')
         self.entry = ttk.Entry(f, textvariable=self.var, width=70)
@@ -2622,13 +2629,13 @@ class FolderDialog:
         if p is None:
             text = 'Type a folder, or Browse to one.'
         elif (p / INDEX).exists():
-            text = 'Opens the sound project there.'
+            text = 'Opens the audio project there.'
         elif p.exists() and not p.is_dir():
             text = 'That is a file, not a folder.'
         elif p.exists():
-            text = 'There is no sound project there yet: Open makes a blank one in it.'
+            text = 'There is no audio project there yet: Open makes a blank one in it.'
         else:
-            text = 'That folder does not exist yet: Open makes it, with a blank sound project in it.'
+            text = 'That folder does not exist yet: Open makes it, with a blank audio project in it.'
         self.note.config(text=text)
         return text
 
@@ -2636,7 +2643,7 @@ class FolderDialog:
         from tkinter import filedialog
         p = self.folder()
         start = p if p and p.is_dir() else p.parent if p and p.parent.is_dir() else Path.cwd()
-        d = filedialog.askdirectory(parent=self.w, initialdir=str(start), title='Sound folder', mustexist=False)
+        d = filedialog.askdirectory(parent=self.w, initialdir=str(start), title='Audio folder', mustexist=False)
         if d:
             self.var.set(str(Path(d)))
 
@@ -2689,7 +2696,7 @@ class App:
         pw.add(self.body, weight=1)
         self.tree.bind('<<TreeviewSelect>>', self.tree_select)
         for seq, fn in (('<Control-s>', self.save), ('<Control-e>', self.export), ('<Control-z>', self.undo),
-                        ('<Control-y>', self.redo), ('<Control-Shift-Z>', self.redo), ('<F8>', self.stop_sound),
+                        ('<Control-y>', self.redo), ('<Control-Shift-Z>', self.redo), ('<F8>', self.stop_audio),
                         ('<Control-o>', self.open_folder)):
             root.bind_all(seq, lambda e, fn=fn: (fn(), 'break')[1])
         root.bind_all('<Key>', self.key)
@@ -2727,7 +2734,7 @@ class App:
             n.add_command(label=label, command=lambda w=what: self.new(w))
         m.add_cascade(label='New', menu=n)
         p = tk.Menu(m, tearoff=0)
-        p.add_command(label='Stop', accelerator='F8', command=self.stop_sound)
+        p.add_command(label='Stop', accelerator='F8', command=self.stop_audio)
         m.add_cascade(label='Play', menu=p)
         h = tk.Menu(m, tearoff=0)
         h.add_command(label='Keys', command=lambda: self.text_window('Keys', KEYS))
@@ -2736,7 +2743,7 @@ class App:
 
     # ---- state
     def title(self):
-        self.root.title('%ssound - %s' % ('* ' if self.dirty else '', self.folder))
+        self.root.title('%saudio - %s' % ('* ' if self.dirty else '', self.folder))
 
     def changed(self):
         if not self.dirty:
@@ -2826,8 +2833,8 @@ class App:
             return None
         return 'break' if self.editor.on_key(e) else None
 
-    # ---- sound
-    def stop_sound(self):
+    # ---- audio
+    def stop_audio(self):
         self.play_gen += 1
         self.player.stop()
         self.playing = None
@@ -2845,7 +2852,7 @@ class App:
         if inst['type'] == 'wave' and self.proj.wave(inst['wave']) is None:
             self.status('Instrument %s has no wave' % inst['name'])
             return
-        self.stop_sound()
+        self.stop_audio()
         ev = note_events(self.proj, inst, n, ch)
         secs = seconds or note_seconds(inst)
         self.play_samples(render(self.proj, ev, int(secs * 60) + 1, seconds=secs), '%s %s' % (inst['name'], note_name(n)))
@@ -2856,7 +2863,7 @@ class App:
     def play_tune(self, t, row=0, editor=None):
         """Renders t from row (on another thread: a long song takes a moment), then plays it once, and
         once more round its loop. The editor's grid follows it."""
-        self.stop_sound()
+        self.stop_audio()
         gen = self.play_gen
         ev, frames, lf = tune_events(self.proj, t)
         row = max(0, min(row, len(t['rows']) - 1))
@@ -2891,7 +2898,7 @@ class App:
         self.root.after(10, wait)
 
     def follow_play(self):
-        """Moves the grid's play row along with the sound."""
+        """Moves the grid's play row along with the audio."""
         if self.playing is None or self.playing[4] != self.play_gen:
             return
         t, f0, frames, lf, gen = self.playing
@@ -2985,7 +2992,7 @@ class App:
             return
         self.status('Exported to %s: %d file%s changed%s%s' % (
             self.proj.export_dir(), len(written), '' if len(written) == 1 else 's', ', removed ' + ' '.join(removed) if removed else '',
-            '. The sound is not saved yet.' if self.dirty else ''))
+            '. The audio is not saved yet.' if self.dirty else ''))
 
     def check(self):
         self.commit_field()
@@ -2993,7 +3000,7 @@ class App:
         if bad:
             self.text_window('Problems', '\n'.join(bad))
         else:
-            messagebox.showinfo('Check', 'No problems: the sound exports cleanly.')
+            messagebox.showinfo('Check', 'No problems: the audio exports cleanly.')
 
     def save_wav(self):
         t = getattr(self.editor, 't', None)
@@ -3002,7 +3009,7 @@ class App:
             return
         from tkinter import filedialog
         path = filedialog.asksaveasfilename(defaultextension='.wav', initialfile=t['name'] + '.wav',
-                                            filetypes=[('Wave sound', '*.wav')])
+                                            filetypes=[('Wave audio', '*.wav')])
         if path:
             tune_wav(self.proj, t, path)
             self.status('Wrote ' + path)
@@ -3010,7 +3017,7 @@ class App:
     def reload(self):
         if self.dirty and not messagebox.askyesno('Reload', 'Throw away the changes since the last save?'):
             return
-        self.stop_sound()
+        self.stop_audio()
         self.proj.load()
         self.hist.clear()
         self.dirty = False
@@ -3022,7 +3029,7 @@ class App:
         self.status('Reloaded')
 
     def open_folder(self):
-        """File > Open folder: another sound project, or a new one in a folder typed or picked."""
+        """File > Open folder: another audio project, or a new one in a folder typed or picked."""
         self.commit_field()
         if self.dirty:
             r = messagebox.askyesnocancel('Open folder', 'Save the changes to %s first?' % self.folder.name)
@@ -3033,13 +3040,13 @@ class App:
             self.switch_to(folder)
 
     def switch_to(self, folder):
-        """Puts the sound project in folder in the window (making it, when there is none). False if it could not."""
+        """Puts the audio project in folder in the window (making it, when there is none). False if it could not."""
         try:
             proj, made = open_project(folder)
         except (OSError, ValueError, KeyError, TypeError) as ex:
-            messagebox.showerror('Not opened', 'The sound in %s could not be opened:\n\n%s' % (folder, ex))
+            messagebox.showerror('Not opened', 'The audio in %s could not be opened:\n\n%s' % (folder, ex))
             return False
-        self.stop_sound()
+        self.stop_audio()
         if self.editor is not None:
             self.editor.close()
             self.editor.destroy()
@@ -3051,7 +3058,7 @@ class App:
         self.show_export_dir()
         self.rebuild_tree()
         self.open('song/0' if proj.songs else 'songs')
-        self.status('%s %s' % ('Made a blank sound project in' if made else 'Opened', self.folder))
+        self.status('%s %s' % ('Made a blank audio project in' if made else 'Opened', self.folder))
         return True
 
     def quit(self):
@@ -3079,7 +3086,7 @@ def run_export(folder, out=None):
     out = Path(out) if out else proj.export_dir()
     bad, written, removed = export(proj, out)
     if bad:
-        print('not exported, the sound has problems:\n  ' + '\n  '.join(bad), file=sys.stderr)
+        print('not exported, the audio has problems:\n  ' + '\n  '.join(bad), file=sys.stderr)
         return 1
     print('exported %s to %s: %d file%s changed%s' % (folder, out, len(written), '' if len(written) == 1 else 's',
                                                       ', removed ' + ' '.join(removed) if removed else ''))
@@ -3094,10 +3101,10 @@ def run_check(folder):
 
 def run_new(folder, out=None):
     if (folder / INDEX).exists():
-        print('%s already has a sound project (audio.json); nothing was changed.' % folder, file=sys.stderr)
+        print('%s already has an audio project (audio.json); nothing was changed.' % folder, file=sys.stderr)
         return 1
     p = Project.create(folder, out)
-    print('made a blank sound project in %s: wave triangle, instruments lead, bass and drum, an empty song; it '
+    print('made a blank audio project in %s: wave triangle, instruments lead, bass and drum, an empty song; it '
           'exports to %s. Open it in the editor to add to it.' % (folder, p.export_dir()))
     return 0
 
@@ -3124,12 +3131,12 @@ def main(argv):
     if cmd == 'edit':
         return run_editor(Path(args[0]) if args else None)
     if cmd == 'wav' and len(args) == 2:
-        args.insert(0, str(DEFAULT_SOUND))
-    folder = Path(args[0]) if args else DEFAULT_SOUND
+        args.insert(0, str(DEFAULT_AUDIO))
+    folder = Path(args[0]) if args else DEFAULT_AUDIO
     if cmd == 'new':
         return run_new(folder, Path(args[1]) if len(args) > 1 else None)
     if not (folder / INDEX).exists():
-        print('%s has no sound project (audio.json). Make a blank one with `new`, or open the folder in the editor.'
+        print('%s has no audio project (audio.json). Make a blank one with `new`, or open the folder in the editor.'
               % folder, file=sys.stderr)
         return 1
     if cmd == 'export':
@@ -3140,7 +3147,7 @@ def main(argv):
 
 
 def run_editor(folder=None):
-    """The editor on the sound project in folder (made, with a blank project, if there is none). With no
+    """The editor on the audio project in folder (made, with a blank project, if there is none). With no
     folder, the project's assets/."""
     if not hasattr(tk, 'Tk'):
         print('The editor needs Tk (tkinter), which this Python does not have.', file=sys.stderr)
@@ -3154,11 +3161,11 @@ def run_editor(folder=None):
     root = tk.Tk()
     root.withdraw()
     if folder is None:
-        folder = DEFAULT_SOUND
+        folder = DEFAULT_AUDIO
     try:
         made = open_project(folder)[1]
     except (OSError, ValueError, KeyError, TypeError) as ex:
-        messagebox.showerror('Not opened', 'The sound in %s could not be opened:\n\n%s' % (folder, ex))
+        messagebox.showerror('Not opened', 'The audio in %s could not be opened:\n\n%s' % (folder, ex))
         root.destroy()
         return 1
     root.deiconify()
@@ -3167,7 +3174,7 @@ def run_editor(folder=None):
     root.after(300, lambda: root.winfo_exists() and root.attributes('-topmost', False))
     app = App(root, folder)
     if made:
-        app.status('Made a blank sound project in %s' % app.folder)
+        app.status('Made a blank audio project in %s' % app.folder)
     root.mainloop()
     return 0
 

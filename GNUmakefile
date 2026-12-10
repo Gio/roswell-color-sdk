@@ -1,15 +1,13 @@
-# Roswell Color SDK [GNUMakefile]
+# Roswell Color SDK [GNUmakefile]
 #
 #  Note:
-#    I found that '.RECIPEPREFIX' doesn't work with 'Â»' in UTF-8 format but
+#    I found that '.RECIPEPREFIX' doesn't work with '»' in UTF-8 format but
 #    does in ISO 8859-1. If this crashes with "permission denied", ensure the
 #    character encoding is set to 'ISO 8859-1' or 'Windows 1252'.
 #
 #  Targets:
-#    make                   performs full build
+#    make
 #    make rcsdk             builds librc
-#    make tools             copies tools
-#    make bios              copies the boot sequence
 #    make test              builds and runs test programs
 #    make raylib            imports and builds raylib
 #    make release           performs full build
@@ -18,15 +16,16 @@
 #    make distclean         cleans all built and imported files
 #
 #  Layout:
+#    bios/                  BIOS (bios.c, README.md)
+#    inc/                   headers (raylib/, rcsdk/)
 #    src/                   SDK source
-#    tools/                 art & audio editors
-#    bios/                  BIOS
 #    tests/                 test programs
-#    inc/                   headers (raylib/raylib.h, rc_dev.h)
+#    tools/                 art & audio editors
+#  Temp:
+#    build/                 intermediate files
 #    lib/raylib/            raylib web library (libraylib.web.a)
 #    vendor/raylib/         raylib 6 source
-#    build/                 intermediate files
-#    rcsdk-x.y.z/           SDK output
+#    rcsdk-x.y.z/           Roswell Color SDK release
 #
 #
 #  Calling 'make' checks first for 'lib/raylib/libraylib.web.a', and, if not
@@ -34,18 +33,19 @@
 #  clone the raylib git repo and proceed with building the SDK.
 
 
-##### Â§1 Setup #####
-### Â§1.1 Names
+##### §1 Setup #####
+### §1.1 Names
 NAME       = rcsdk
 VERSION    = 1
-SUBVERSION = 0
+SUBVERSION = 1
 MINVERSION = 0
 DIST_NAME  = $(NAME)-v$(VERSION).$(SUBVERSION).$(MINVERSION)
 
 # Raylib
 RAYLIB_VERSION = 6.0
 
-### Â§1.2 Utils
+
+### §1.2 Utils
 CC   = emcc
 AR   = emar
 TAR  = tar
@@ -57,7 +57,8 @@ CFLAGS    = -std=c99 -Wall -Wextra -O2
 TESTFLAGS =
 TESTLIBS  = -sUSE_GLFW=3
 
-### Â§1.3 Directories
+
+### §1.3 Directories
 srcDir  = src
 toolDir = tools
 biosDir = bios
@@ -78,13 +79,15 @@ sdkLib  = $(sdkDir)/lib/$(NAME)
 sdkTool = $(sdkDir)/tools
 sdkBios = $(sdkDir)/bios
 
-### Â§1.4 Vendor
+
+### §1.4 Vendor
 RAYLIB_REPO = https://github.com/raysan5/raylib.git
 
-### Â§1.5 Files
+
+### §1.5 Files
 # Raylib
-RAYLIB_LIB    = $(rayLIB)/libraylib.web.a
 RAYLIB_HEADER = $(rayINC)/raylib.h
+RAYLIB_LIB    = $(rayLIB)/libraylib.web.a
 
 # Objects
 OBJS = $(objDir)/core.o     \
@@ -103,27 +106,29 @@ TEST_JS = $(TESTS:%=$(testTMP)/test_%.js)
 # Outputs
 TMP_LIB    = $(tmpDir)/librc.a
 
-### Â§1.6 Make stuff
-.RECIPEPREFIX = Â»
+
+### §1.6 Make stuff
+.RECIPEPREFIX = »
 .DEFAULT_GOAL = release
 
 
-##### Â§2 Macros & Patterns #####
+
+##### §2 Macros & Patterns #####
 # Object files
 $(objDir)/%.o: $(srcDir)/%.c $(srcDir)/internal.h $(incDir)/rc_dev.h $(RAYLIB_HEADER)
-Â» @mkdir -p $(dir $@)
-Â» $(CC) $(CFLAGS) -I$(srcDir) -I$(incDir) -I$(rayINC) -c -o $@ $<
+» @mkdir -p $(@D)
+» $(CC) $(CFLAGS) -I$(srcDir) -I$(incDir) -I$(rayINC) -c -o $@ $<
 
 # Test programs
 $(testTMP)/test_%.js: $(testDir)/test_%.c $(testDir)/rctest.h $(TMP_LIB) $(RAYLIB_LIB)
-Â» @mkdir -p $(dir $@)
-Â» $(CC) $(CFLAGS) $(TESTFLAGS) -I$(incDir) -I$(rayINC) -o $@ $< $(TMP_LIB) $(RAYLIB_LIB) $(TESTLIBS)
+» @mkdir -p $(@D)
+» $(CC) $(CFLAGS) $(TESTFLAGS) -I$(incDir) -I$(rayINC) -o $@ $< $(TMP_LIB) $(RAYLIB_LIB) $(TESTLIBS)
 
 # BIOS test
 $(BIOS_JS): $(testTMP)/test_%.js: $(testDir)/test_%.c $(testDir)/rctest.h \
             $(biosDir)/bios.c $(biosDir)/bios.h $(TMP_LIB) $(RAYLIB_LIB)
-Â» @mkdir -p $(dir $@)
-Â» $(CC) $(CFLAGS) $(TESTFLAGS) -I$(incDir) -I$(rayINC) -I$(biosDir) -o $@ \
+» @mkdir -p $(@D)
+» $(CC) $(CFLAGS) $(TESTFLAGS) -I$(incDir) -I$(rayINC) -I$(biosDir) -o $@ \
       $< $(biosDir)/bios.c $(TMP_LIB) $(RAYLIB_LIB) $(TESTLIBS)
 
 $(testTMP)/test_dmg.js:     TESTFLAGS = -DRC_DMG
@@ -131,77 +136,81 @@ $(testTMP)/test_biosdmg.js: TESTFLAGS = -DRC_DMG
 $(testTMP)/test_debug.js:   TESTFLAGS = -DRC_DEBUG
 
 
-##### Â§3 Targets #####
-### Â§3.1 Cooking
+
+##### §3 Targets #####
+### §3.1 Cooking
 # Raylib
 .PHONY: raylib
 $(raySRC):
-Â» @mkdir -p $(dir $@)
-Â» git -c advice.detachedHead=false clone --quiet --depth 1 --branch $(RAYLIB_VERSION) $(RAYLIB_REPO) $@
+» @mkdir -p $(@D)
+» git -c advice.detachedHead=false clone --quiet --depth 1 --branch $(RAYLIB_VERSION) $(RAYLIB_REPO) $@
 
 raylib: $(RAYLIB_LIB) $(RAYLIB_HEADER)
 $(RAYLIB_LIB): | $(raySRC)
-Â» rm -rf $(rayTMP)
-Â» @mkdir -p $(tmpDir) $(dir $@)
-Â» cp -r $(raySRC)/src $(rayTMP)
-Â» $(MAKE) -C $(rayTMP) PLATFORM=PLATFORM_WEB RAYLIB_LIBTYPE=STATIC RAYLIB_RELEASE_PATH=.
-Â» cp $(rayTMP)/$(notdir $@) $@
+» rm -rf $(rayTMP)
+» @mkdir -p $(tmpDir) $(@D)
+» cp -r $(raySRC)/src $(rayTMP)
+» $(MAKE) -C $(rayTMP) PLATFORM=PLATFORM_WEB RAYLIB_LIBTYPE=STATIC RAYLIB_RELEASE_PATH=.
+» cp $(rayTMP)/$(notdir $@) $@
 
 $(RAYLIB_HEADER): | $(raySRC)
-Â» @mkdir -p $(dir $@)
-Â» cp $(raySRC)/src/$(notdir $@) $@
+» @mkdir -p $(@D)
+» cp $(raySRC)/src/$(notdir $@) $@
 
 # Art & Audio Tools
 .PHONY: tools
 tools:
-Â» mkdir -p $(sdkTool)
-Â» cp -r $(toolDir)/. $(sdkTool)
+» mkdir -p $(sdkTool)
+» cp -r $(toolDir)/. $(sdkTool)
 
 # BIOS
 .PHONY: bios
 bios:
-Â» mkdir -p $(sdkBios) $(sdkInc)
-Â» cp -r $(biosDir)/bios.c $(sdkBios)
-Â» cp -r $(biosDir)/README.md $(sdkBios)
-Â» cp -r $(biosDir)/bios.h $(sdkInc)
+» mkdir -p $(sdkBios) $(sdkInc)
+» cp -r $(biosDir)/bios.c $(sdkBios)
+» cp -r $(biosDir)/README.md $(sdkBios)
+» cp -r $(biosDir)/bios.h $(sdkInc)
 
 # Roswell Color SDK library
 .PHONY: rcsdk
 rcsdk: $(TMP_LIB)
 $(TMP_LIB): $(OBJS)
-Â» rm -f $@
-Â» $(AR) rcs $@ $^
+» rm -f $@
+» $(AR) rcs $@ $^
 
-### Â§3.2 Tasting
+
+### §3.2 Tasting
 # Test suite
 .PHONY: test
 test: $(TEST_JS)
-Â» @for t in $(TEST_JS); do $(NODE) $$t || exit 1; done
+» @for t in $(TEST_JS); do $(NODE) $$t || exit 1; done
 
-### Â§3.3 Serving
+
+### §3.3 Serving
 # Release
 .PHONY: release
 release: rcsdk raylib tools bios
-Â» mkdir -p $(sdkDir)/$(rayLIB) $(sdkDir)/$(rayINC) $(sdkInc) $(sdkLib)
-Â» cp $(TMP_LIB) $(sdkLib)
-Â» cp $(RAYLIB_LIB) $(sdkDir)/$(rayLIB)
-Â» cp $(incDir)/rc_dev.h $(sdkInc)
-Â» cp $(RAYLIB_HEADER) $(sdkDir)/$(rayINC)
-Â» cp LICENSE $(sdkDir)
+» mkdir -p $(sdkDir)/$(rayLIB) $(sdkDir)/$(rayINC) $(sdkInc) $(sdkLib)
+» cp $(TMP_LIB) $(sdkLib)
+» cp $(RAYLIB_LIB) $(sdkDir)/$(rayLIB)
+» cp $(incDir)/rc_dev.h $(sdkInc)
+» cp $(RAYLIB_HEADER) $(sdkDir)/$(rayINC)
+» cp LICENSE $(sdkDir)
 
 # Distribution
 .PHONY: dist
 dist: release
-Â» $(TAR) -cf $(DIST_NAME).tar $(sdkDir)
-Â» $(ZIP) -kf $(DIST_NAME).tar
+» $(TAR) -cf $(DIST_NAME).tar $(sdkDir)
+» $(ZIP) -kf $(DIST_NAME).tar
 
-### Â§3.4 Cleaning
+
+### §3.4 Cleaning
 # Easy clean
 .PHONY: clean
 clean:
-Â» rm -rf $(objDir) $(testTMP) $(TMP_LIB) $(sdkDir)
+» rm -rf $(objDir) $(testTMP) $(TMP_LIB) $(sdkDir)
 
 # Full clean (even raylib)
 .PHONY: distclean
 distclean:
-Â» rm -rf $(tmpDir) $(libDir) $(rayINC) $(venDir) $(sdkDir) $(DIST_NAME).tar $(DIST_NAME).tar.*
+» rm -rf $(tmpDir) $(libDir) $(rayINC) $(venDir) $(sdkDir) $(DIST_NAME).tar $(DIST_NAME).tar.*

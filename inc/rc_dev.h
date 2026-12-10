@@ -1,5 +1,5 @@
 /*
- * rc_dev.h - Roswell Color SDK public API (v1.0.0)
+ * rc_dev.h - Roswell Color SDK public API (v1.1.0)
  *
  * Roswell Color is a browser-based fantasy console inspired by the GameBoy Color.
  * It does not emulate hardware: games call the functions below.
