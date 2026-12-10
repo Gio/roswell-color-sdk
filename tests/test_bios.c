@@ -1,8 +1,8 @@
 /* test_bios.c - the boot sequence in bios/: the logo, the hand-over, and a DMG game's
  * scheme picker. Built twice: as a color game, and as a DMG game (test_biosdmg.c). */
 
+#include "bios.h"       /* first: the game's header, as in a game */
 #include "rctest.h"
-#include "bios.h"
 
 #define BOOT_FRAMES 150     /* FADE + HOLD + FADE in bios.c */
 #define LETTER_X    57      /* a lit pixel of the Z: map cell 7, pixel 1 of its row */

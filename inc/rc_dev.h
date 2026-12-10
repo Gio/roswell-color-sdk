@@ -29,7 +29,7 @@
  * ---------------------------------------------------------------------------
  *
  *     #define RC_DEBUG            // optional: must come before the include
- *     #include "rc_dev.h"
+ *     #include "bios.h"            // the game's header; it includes this one
  *
  *     static const uint8_t Art[16] = { 0xFF,0x00, 0x81,0x7E, 0x81,0x7E, 0x81,0x7E,
  *                                      0x81,0x7E, 0x81,0x7E, 0x81,0x7E, 0xFF,0x00 };
@@ -56,6 +56,10 @@
  *         rc_Run(Frame, NULL);    // never returns in the browser
  *         return 0;
  *     }
+ *
+ * A game includes bios/bios.h, the boot sequence's header, in place of this
+ * one: its cartridge header says whether the game is a DMG game (section 13) and
+ * how much save RAM it has (section 14). See bios/README.md.
  *
  * To build, run make at the project root. The project's Makefile lists its
  * targets. It compiles src/ with Emscripten (emcc) and writes the page, its
@@ -802,15 +806,16 @@ int rc_RandomRange(int Lo, int Hi);
  * game is held to the older machine inside this one: half the video memory, one
  * background palette, two sprite palettes, and no color of its own.
  *
- * Turn it on with one line BEFORE including this header, as with RC_DEBUG:
+ * Turn it on in the game's cartridge header, bios/bios.h, by uncommenting one
+ * line:
  *
  *     #define RC_DMG
- *     #include "rc_dev.h"
  *
- * Define it for every file of the program rather than one of them; -DRC_DMG in
- * the compiler flags is the safe way, since files built the two ways would size
- * their arrays differently. The library is built once and serves both kinds of
- * game, so there is no second archive to link.
+ * bios.h includes this header after it, and each of the game's files includes
+ * bios.h first, so every file agrees; files built the two ways would size their
+ * arrays differently. (-DRC_DMG in the compiler flags does the same, which is how
+ * the SDK's own tests build both kinds of game.) The library is built once and
+ * serves both kinds of game, so there is no second archive to link.
  *
  * What a DMG game gets:
  *   - RC_MAX_TILES and RC_MAX_BANKS 384. Tiles past the 384th do not exist.

@@ -20,21 +20,39 @@
  * A color game has no scheme to pick, so it passes nothing: bios_Frame(0, NULL).
  * The boot sequence ends with rc_Reset(), so the game starts from a clean console
  * at frame 0 - and a reset keeps the colors, which are the player's.
+ *
+ * The BIOS is what a game reaches the library through, so this is the game's
+ * header: each of the game's own files includes it first, in place of rc_dev.h,
+ * which it includes after the cartridge header below. The data files the editors
+ * write include rc_dev.h themselves; nothing in them differs between a DMG game
+ * and a color one.
  */
 #ifndef BIOS_H
 #define BIOS_H
 
-#include "rc_dev.h"
+#ifdef RC_DEV_H
+#error "Include bios.h before rc_dev.h (or in its place): it decides what kind of game this is."
+#endif
 
-/* The size of the game's save RAM, in bytes, as a cartridge header declares its
- * RAM. Leave exactly one line uncommented, and pass it when opening the save:
+/* --- The cartridge header ------------------------------------------------ */
+
+/* A DMG game: uncomment to hold the game to the older machine inside the
+ * console. See rc_dev.h section 13. */
+// #define RC_DMG
+
+/* The size of the game's save RAM, in bytes. Leave exactly one line uncommented,
+ * and pass it when opening the save:
  * rc_SaveOpen(GAMEUUID, GAMEKEY, BIOS_SAVE_SIZE). See rc_dev.h section 14. */
-/* #define BIOS_SAVE_SIZE   4096 */     /*   4 KB */
+// #define BIOS_SAVE_SIZE   4096        /*   4 KB */
 #define BIOS_SAVE_SIZE      8192        /*   8 KB */
-/* #define BIOS_SAVE_SIZE  16384 */     /*  16 KB */
-/* #define BIOS_SAVE_SIZE  32768 */     /*  32 KB */
-/* #define BIOS_SAVE_SIZE  65536 */     /*  64 KB */
-/* #define BIOS_SAVE_SIZE 131072 */     /* 128 KB */
+// #define BIOS_SAVE_SIZE  16384        /*  16 KB */
+// #define BIOS_SAVE_SIZE  32768        /*  32 KB */
+// #define BIOS_SAVE_SIZE  65536        /*  64 KB */
+// #define BIOS_SAVE_SIZE 131072        /* 128 KB */
+
+/* ------------------------------------------------------------------------- */
+
+#include "rc_dev.h"
 
 /* Pushes the colors of scheme k, 0..SchemeCount-1. The boot sequence calls it
  * once at the start and again each time the player cycles, so the logo is shown

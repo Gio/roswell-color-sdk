@@ -6,14 +6,23 @@ game's shades look like.
 It is a folder of C source, not part of `librc.a`, and a game compiles it in:
 
 ```
-emcc -std=c99 -DRC_DMG -Iinc/rcsdk game.c bios/bios.c lib/rcsdk/librc.a ...
+emcc -std=c99 -Iinc/rcsdk game.c bios/bios.c lib/rcsdk/librc.a ...
 ```
 
 The source, `bios.c`, lives here; its header is `inc/rcsdk/bios.h`. The whole of it is yours to change.
 
-Build it with the same flags as the rest of the game. `-DRC_DMG` belongs on the command line, not in one
-file, the way `rc_dev.h` says of every file of a program: built without it the boot sequence still works,
-but a debug build reports that its shade calls do nothing outside a DMG build.
+The BIOS is what a game reaches the library through, so `bios.h` is the game's header. Each of the game's
+own files includes it first, in place of `rc_dev.h`, which `bios.h` includes after its **cartridge
+header**: the two lines that say what kind of game this is.
+
+| | |
+|---|---|
+| **`RC_DMG`** | Uncomment it for a DMG game. Every file that includes `bios.h` then agrees on the DMG's limits, which is what `rc_dev.h` section 13 asks of every file of a program. It ships commented out: a color game. |
+| **`BIOS_SAVE_SIZE`** | The size of the game's save RAM: uncomment one of the six lines, 4 KB to 128 KB, and pass it to `rc_SaveOpen()`. It ships set to 8 KB. |
+
+A file that includes `rc_dev.h` before `bios.h` does not compile, so a file cannot end up built as the
+wrong kind of game. The data files the editors write include `rc_dev.h` themselves, which is fine: nothing
+in them differs between the two kinds.
 
 That is on purpose. What a shade looks like is the console's business, not the game's, and the schemes to
 choose between live in the art project (`ART_DMG_SCHEMES`, exported by `tools/arted.py`), which the library
@@ -55,12 +64,11 @@ A color game passes `bios_Frame(0, NULL)`: it has no scheme to pick, since it na
 | **The picker** | Hold **A + B + C** and press **Up** or **Down** to cycle the schemes. The logo redraws in each one as you go, and a row of four blocks under it shows the whole ramp. The hold does not run down while you are picking, so there is no hurry. DMG games only. |
 | **Skipping** | **Start** ends it at once, keeping the scheme the player is on. |
 | **Handing over** | It ends with `rc_Reset()`, so the game gets a clean console at frame 0. A reset keeps the colors that were pushed, because they are the player's and not the game's. |
-| **Save size** | The size of the game's save RAM is declared in `bios.h`, as a cartridge header declares its RAM: uncomment one of the six `BIOS_SAVE_SIZE` lines, 4 KB to 128 KB, and pass it to `rc_SaveOpen()`. It ships set to 8 KB. |
 | **Both machines** | The same sequence serves a DMG game and a color one. It asks `rc_Dmg()` and writes shade selectors or colors to suit, so there is nothing to compile two ways. |
 
 ## Changing it
 
-The logo is `TILES[]` and `WORD[]` in `bios.c`, drawn into the background map by `setup()`; the fade is
-`paint()`, which a DMG game takes in four steps because four shades is all it has. `FADE`, `HOLD` and the
+The logo is `TILES[]` and `WORD[]` in `bios.c`, drawn into the background map by `Setup()`; the fade is
+`Paint()`, which a DMG game takes in four steps because four shades is all it has. `FADE`, `HOLD` and the
 positions are `#define`s at the top. Nothing else in the SDK depends on any of it - a console that wants a
 different logo, a different combination or no picker at all replaces this folder.

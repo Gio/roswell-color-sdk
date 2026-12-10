@@ -28,7 +28,7 @@ The SDK ships with an art editor and an audio editor that export assets straight
 | **Saves** | One save per game, kept in the browser's local storage: 4 KB to 128 KB of save RAM the game lays out itself, and named metadata any other game can read. A UUID names it and a two-byte key guards writing it, and a commit writes it all at once |
 | **Controls** | D-pad + A, B, C, Start. Two keyboard layouts and up to 4 gamepads, merged into one controller |
 | **Testing** | Headless mode (browser or Node.js), frame stepping, input feeding, pixel and audio readback. The SDK's own suite runs with `make test` |
-| **DMG mode** | An `RC_DMG` build holds a game to 384 tiles, one background palette and two sprite palettes, writing shade selectors rather than colors |
+| **DMG mode** | A game marked DMG in its cartridge header (`RC_DMG` in `bios.h`) is held to 384 tiles, one background palette and two sprite palettes, writing shade selectors rather than colors |
 | **Schemes** | What a DMG game's shades look like is the console's to push, a ramp for the background and one for each sprite palette. The schemes to choose from are art: `tools/arted.py` exports them, and the library holds only the DMG's own green screen, where a game is shown until something says otherwise |
 | **Boot sequence** | The console's logo, and the picker a player holds **A + B + C** at to choose a DMG game's scheme. It is source in [`bios/`](bios/README.md) that a game builds in, not part of the library, so a console can ship its own |
 | **Debug** | `RC_DEBUG` build with per-line limit warnings, an on-screen usage panel and inspection functions |
@@ -44,7 +44,7 @@ The SDK ships with an art editor and an audio editor that export assets straight
 
 ```c
 #define RC_DEBUG            // optional: must come before the include
-#include "rc_dev.h"
+#include "bios.h"            // the game's header; it includes rc_dev.h
 
 static const uint8_t Art[16] = { 0xFF,0x00, 0x81,0x7E, 0x81,0x7E, 0x81,0x7E,
                                  0x81,0x7E, 0x81,0x7E, 0x81,0x7E, 0xFF,0x00 };
@@ -73,7 +73,9 @@ int main(void) {
 }
 ```
 
-Link against `librc.a` and `libraylib.web.a` with `emcc`, then open the generated page through a local web server.
+A game includes [`bios/bios.h`](bios/README.md) in place of `rc_dev.h`: its cartridge header says whether the game
+is a DMG game and how much save RAM it has. Link against `librc.a` and `libraylib.web.a` with `emcc`, then open the
+generated page through a local web server.
 Programs that use `rc_InitHeadless()` can also run under Node.js.
 
 ## Documentation
@@ -174,7 +176,7 @@ make test                         # build and run every test program under node
 node build/test/test_sprites.js   # run just one, after a make test
 ```
 
-Twelve headless C programs under [`tests/`](tests/README.md) drive the console with `rc_Step()` and check the
+Thirteen headless C programs under [`tests/`](tests/README.md) drive the console with `rc_Step()` and check the
 pixels, audio samples, channel state, input state and usage counters against the behaviour `rc_dev.h`
 documents — the clamping and partial-copy rules, the 10-sprites-per-line drop order, sprite priority, the
 opposite-direction input rule, note timing in samples, and the music player's frame timing. Each program
