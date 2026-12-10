@@ -26,6 +26,16 @@
 
 #include "rc_dev.h"
 
+/* The size of the game's save RAM, in bytes, as a cartridge header declares its
+ * RAM. Leave exactly one line uncommented, and pass it when opening the save:
+ * rc_SaveOpen(GAMEUUID, GAMEKEY, BIOS_SAVE_SIZE). See rc_dev.h section 14. */
+/* #define BIOS_SAVE_SIZE   4096 */     /*   4 KB */
+#define BIOS_SAVE_SIZE      8192        /*   8 KB */
+/* #define BIOS_SAVE_SIZE  16384 */     /*  16 KB */
+/* #define BIOS_SAVE_SIZE  32768 */     /*  32 KB */
+/* #define BIOS_SAVE_SIZE  65536 */     /*  64 KB */
+/* #define BIOS_SAVE_SIZE 131072 */     /* 128 KB */
+
 /* Pushes the colors of scheme k, 0..SchemeCount-1. The boot sequence calls it
  * once at the start and again each time the player cycles, so the logo is shown
  * in the scheme being picked. */

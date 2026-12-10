@@ -55,6 +55,7 @@ A color game passes `bios_Frame(0, NULL)`: it has no scheme to pick, since it na
 | **The picker** | Hold **A + B + C** and press **Up** or **Down** to cycle the schemes. The logo redraws in each one as you go, and a row of four blocks under it shows the whole ramp. The hold does not run down while you are picking, so there is no hurry. DMG games only. |
 | **Skipping** | **Start** ends it at once, keeping the scheme the player is on. |
 | **Handing over** | It ends with `rc_Reset()`, so the game gets a clean console at frame 0. A reset keeps the colors that were pushed, because they are the player's and not the game's. |
+| **Save size** | The size of the game's save RAM is declared in `bios.h`, as a cartridge header declares its RAM: uncomment one of the six `BIOS_SAVE_SIZE` lines, 4 KB to 128 KB, and pass it to `rc_SaveOpen()`. It ships set to 8 KB. |
 | **Both machines** | The same sequence serves a DMG game and a color one. It asks `rc_Dmg()` and writes shade selectors or colors to suit, so there is nothing to compile two ways. |
 
 ## Changing it

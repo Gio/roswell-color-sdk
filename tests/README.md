@@ -27,6 +27,7 @@ music player's frame timing.
 | `test_audio.c` | All four channels: clamping, pitch in Hz, length, envelopes, the sweep (including the overflow that ends a note), panning, master volume, mixing, the DC filter, Wave RAM and the noise LFSR |
 | `test_music.c` | Event timing frame by frame, looping and ending, sharing channels with sound effects, wave events, and music data that cannot play |
 | `test_input.c` | `rc_Held`/`Pressed`/`Released`, the input feed, masks, and the opposite-direction rule in all of its cases |
+| `test_save.c` | The save: UUIDs that are not ones, save RAM sizes, new and loaded saves, the working copy dropped by an open and kept by a reset, the key locking out writes, a save kept at another size, metadata names, values and limits, two games' saves kept apart, and the largest save full |
 | `test_dmg.c` | DMG mode: the smaller pool, the single slot, the attribute byte being dropped, shades against colors, the ramps the console pushes, and what a reset keeps |
 | `test_bios.c` | The boot sequence in `bios/`: the logo's fade, the 150 frames, Start skipping it, and the clean console it hands over |
 | `test_biosdmg.c` | The same program as a DMG game, which is where the scheme picker lives: A + B + C with Up or Down, the hold waiting while the player picks, and the colors surviving the hand-over |

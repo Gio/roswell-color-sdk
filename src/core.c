@@ -128,6 +128,8 @@ void rc_Step(void)
 
 uint32_t rc_FrameCount(void) { return Frames; }
 
+bool rc__Windowed(void) { return Windowed; }
+
 /* --- Debug --------------------------------------------------------------- */
 
 void rc__DbgEnable(void)
