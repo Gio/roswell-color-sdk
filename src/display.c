@@ -7,403 +7,403 @@
 #define GROUP_BG      0
 #define GROUP_SPRITE  1
 
-typedef struct { int first, size; } bank_t;
-typedef struct { int bank, first; } slot_t;
-typedef struct { int16_t x, y; uint8_t tile, attr; bool visible; } sprite_t;
+typedef struct { int First, Size; } TileBank;
+typedef struct { int Bank, First; } BindSlot;
+typedef struct { int16_t x, y; uint8_t Tile, Attr; bool Visible; } SpriteEntry;
 
-static uint8_t      g_tiles[RC_MAX_TILES][RC_TILE_BYTES];
-static bool         g_loaded[RC_MAX_TILES];
-static bank_t       g_banks[RC_MAX_BANKS];
-static int          g_bank_count;
-static slot_t       g_slots[2][RC_BIND_SLOTS];
+static uint8_t      TilePool[RC_MAX_TILES][RC_TILE_BYTES];
+static bool         Loaded[RC_MAX_TILES];
+static TileBank     Banks[RC_MAX_BANKS];
+static int          BankCount;
+static BindSlot     Slots[2][RC_BIND_SLOTS];
 
-static rc_color     g_bg_pal[RC_BG_PALETTES][RC_BG_PALETTE_COLORS];
-static rc_color     g_spr_pal[RC_SPRITE_PALETTES][RC_SPRITE_PALETTE_COLORS];
+static rc_Color     BgPal[RC_BG_PALETTES][RC_BG_PALETTE_COLORS];
+static rc_Color     SprPal[RC_SPRITE_PALETTES][RC_SPRITE_PALETTE_COLORS];
 
-static rc_map_entry g_maps[2][RC_MAP_SIZE][RC_MAP_SIZE];
-static int          g_scroll_x, g_scroll_y;
-static int          g_win_x, g_win_y;
-static bool         g_win_show;
+static rc_MapEntry  Maps[2][RC_MAP_SIZE][RC_MAP_SIZE];
+static int          ScrollX, ScrollY;
+static int          WinX, WinY;
+static bool         WinShow;
 
-static sprite_t     g_sprites[RC_MAX_SPRITES];
-static int          g_sprite_height;
+static SpriteEntry  Sprites[RC_MAX_SPRITES];
+static int          SpriteHeight;
 
-static rc_color     g_frame[RC_SCREEN_HEIGHT][RC_SCREEN_WIDTH];
-static uint8_t      g_rgba[RC_SCREEN_HEIGHT * RC_SCREEN_WIDTH * 4];
+static rc_Color     Frame[RC_SCREEN_HEIGHT][RC_SCREEN_WIDTH];
+static uint8_t      Rgba[RC_SCREEN_HEIGHT * RC_SCREEN_WIDTH * 4];
 
 /* Statistics about the last composed frame. */
-static uint8_t      g_line_count[RC_SCREEN_HEIGHT];
-static uint8_t      g_line_order[RC_SCREEN_HEIGHT][RC_MAX_SPRITES];
-static uint8_t      g_dropped_lines[RC_MAX_SPRITES];
-static uint64_t     g_colors_shown;
+static uint8_t      LineCount[RC_SCREEN_HEIGHT];
+static uint8_t      LineOrder[RC_SCREEN_HEIGHT][RC_MAX_SPRITES];
+static uint8_t      DroppedLines[RC_MAX_SPRITES];
+static uint64_t     ColorsShown;
 
-static int clamp16(int v) { return v < -32768 ? -32768 : v > 32767 ? 32767 : v; }
+static int Clamp16(int v) { return v < -32768 ? -32768 : v > 32767 ? 32767 : v; }
 
 /* A DMG game reaches half the machine. See rc_dev.h section 13. */
-static int max_tiles(void)    { return rc_dmg() ? RC_DMG_MAX_TILES : RC_MAX_TILES; }
-static int max_banks(void)    { return rc_dmg() ? RC_DMG_MAX_BANKS : RC_MAX_BANKS; }
-static int bind_slots(void)   { return rc_dmg() ? RC_DMG_BIND_SLOTS : RC_BIND_SLOTS; }
+static int MaxTiles(void)     { return rc_Dmg() ? RC_DMG_MAX_TILES : RC_MAX_TILES; }
+static int MaxBanks(void)     { return rc_Dmg() ? RC_DMG_MAX_BANKS : RC_MAX_BANKS; }
+static int BindSlots(void)    { return rc_Dmg() ? RC_DMG_BIND_SLOTS : RC_BIND_SLOTS; }
 
-void rc__display_limits(rc__limits *out)
+void rc__DisplayLimits(rc__Limits *Out)
 {
-    if (!out) return;
-    out->tiles           = max_tiles();
-    out->banks           = max_banks();
-    out->bind_slots      = bind_slots();
-    out->bg_tiles        = rc_dmg() ? RC_DMG_MAX_BG_TILES : RC_MAX_BG_TILES;
-    out->sprite_tiles    = rc_dmg() ? RC_DMG_MAX_SPRITE_TILES : RC_MAX_SPRITE_TILES;
-    out->bg_palettes     = rc_dmg() ? RC_DMG_BG_PALETTES : RC_BG_PALETTES;
-    out->sprite_palettes = rc_dmg() ? RC_DMG_SPRITE_PALETTES : RC_SPRITE_PALETTES;
-    out->screen_colors   = rc_dmg() ? RC_DMG_MAX_SCREEN_COLORS : RC_MAX_SCREEN_COLORS;
+    if (!Out) return;
+    Out->Tiles           = MaxTiles();
+    Out->Banks           = MaxBanks();
+    Out->BindSlots       = BindSlots();
+    Out->BgTiles         = rc_Dmg() ? RC_DMG_MAX_BG_TILES : RC_MAX_BG_TILES;
+    Out->SpriteTiles     = rc_Dmg() ? RC_DMG_MAX_SPRITE_TILES : RC_MAX_SPRITE_TILES;
+    Out->BgPalettes      = rc_Dmg() ? RC_DMG_BG_PALETTES : RC_BG_PALETTES;
+    Out->SpritePalettes  = rc_Dmg() ? RC_DMG_SPRITE_PALETTES : RC_SPRITE_PALETTES;
+    Out->ScreenColors    = rc_Dmg() ? RC_DMG_MAX_SCREEN_COLORS : RC_MAX_SCREEN_COLORS;
 }
 
 /* A DMG cell is the tile index alone: the attribute byte is in the VRAM bank a
  * DMG game cannot see, so it is dropped as the cell is written. */
-static rc_map_entry mask_entry(rc_map_entry e)
+static rc_MapEntry MaskEntry(rc_MapEntry e)
 {
-    if (rc_dmg()) e.attr = 0;
+    if (rc_Dmg()) e.Attr = 0;
     return e;
 }
 
 /* A DMG sprite keeps its flips, RC_SPRITE_BEHIND and one palette bit. */
-static uint8_t mask_attr(uint8_t attr)
+static uint8_t MaskAttr(uint8_t Attr)
 {
-    return rc_dmg() ? (uint8_t)(attr & ~(uint8_t)(RC_SPRITE_SLOT1 | 0x06)) : attr;
+    return rc_Dmg() ? (uint8_t)(Attr & ~(uint8_t)(RC_SPRITE_SLOT1 | 0x06)) : Attr;
 }
 
-void rc__display_reset(void)
+void rc__DisplayReset(void)
 {
     int g, s;
-    memset(g_tiles, 0, sizeof g_tiles);
-    memset(g_loaded, 0, sizeof g_loaded);
-    memset(g_banks, 0, sizeof g_banks);
-    g_bank_count = 0;
+    memset(TilePool, 0, sizeof TilePool);
+    memset(Loaded, 0, sizeof Loaded);
+    memset(Banks, 0, sizeof Banks);
+    BankCount = 0;
     for (g = 0; g < 2; g++)
-        for (s = 0; s < RC_BIND_SLOTS; s++) { g_slots[g][s].bank = RC_NO_BANK; g_slots[g][s].first = 0; }
-    memset(g_bg_pal, 0, sizeof g_bg_pal);
-    memset(g_spr_pal, 0, sizeof g_spr_pal);
-    memset(g_maps, 0, sizeof g_maps);
-    g_scroll_x = g_scroll_y = 0;
-    g_win_x = g_win_y = 0;
-    g_win_show = false;
-    memset(g_sprites, 0, sizeof g_sprites);
-    g_sprite_height = 8;
-    memset(g_line_count, 0, sizeof g_line_count);
-    memset(g_line_order, 0, sizeof g_line_order);
-    memset(g_dropped_lines, 0, sizeof g_dropped_lines);
-    g_colors_shown = 0;
-    rc__dmg_apply();            /* DMG mode: the shades reach the palettes */
-    rc__display_compose();      /* start from the power-on picture */
-    g_colors_shown = 0;
+        for (s = 0; s < RC_BIND_SLOTS; s++) { Slots[g][s].Bank = RC_NO_BANK; Slots[g][s].First = 0; }
+    memset(BgPal, 0, sizeof BgPal);
+    memset(SprPal, 0, sizeof SprPal);
+    memset(Maps, 0, sizeof Maps);
+    ScrollX = ScrollY = 0;
+    WinX = WinY = 0;
+    WinShow = false;
+    memset(Sprites, 0, sizeof Sprites);
+    SpriteHeight = 8;
+    memset(LineCount, 0, sizeof LineCount);
+    memset(LineOrder, 0, sizeof LineOrder);
+    memset(DroppedLines, 0, sizeof DroppedLines);
+    ColorsShown = 0;
+    rc__DmgApply();             /* DMG mode: the shades reach the palettes */
+    rc__DisplayCompose();       /* start from the power-on picture */
+    ColorsShown = 0;
 }
 
 /* --- Palettes ------------------------------------------------------------ */
 
-void rc__display_bg_colors(int palette, const rc_color *colors)
+void rc__DisplayBgColors(int Palette, const rc_Color *Colors)
 {
     int i;
-    if (palette < 0 || palette >= RC_BG_PALETTES || !colors) return;
-    for (i = 0; i < RC_BG_PALETTE_COLORS; i++) g_bg_pal[palette][i] = colors[i] & 0x7FFF;
+    if (Palette < 0 || Palette >= RC_BG_PALETTES || !Colors) return;
+    for (i = 0; i < RC_BG_PALETTE_COLORS; i++) BgPal[Palette][i] = Colors[i] & 0x7FFF;
 }
 
-void rc__display_sprite_colors(int palette, const rc_color *colors)
+void rc__DisplaySpriteColors(int Palette, const rc_Color *Colors)
 {
     int i;
-    if (palette < 0 || palette >= RC_SPRITE_PALETTES || !colors) return;
-    for (i = 0; i < RC_SPRITE_PALETTE_COLORS; i++) g_spr_pal[palette][i] = colors[i] & 0x7FFF;
+    if (Palette < 0 || Palette >= RC_SPRITE_PALETTES || !Colors) return;
+    for (i = 0; i < RC_SPRITE_PALETTE_COLORS; i++) SprPal[Palette][i] = Colors[i] & 0x7FFF;
 }
 
 /* A DMG game names no colors: it sets shades and the scheme supplies the rest. */
-void rc_bg_palette(int palette, const rc_color colors[RC_BG_PALETTE_COLORS])
+void rc_BgPalette(int Palette, const rc_Color Colors[RC_BG_PALETTE_COLORS])
 {
-    if (rc_dmg()) return;
-    rc__display_bg_colors(palette, colors);
+    if (rc_Dmg()) return;
+    rc__DisplayBgColors(Palette, Colors);
 }
 
-void rc_sprite_palette(int palette, const rc_color colors[RC_SPRITE_PALETTE_COLORS])
+void rc_SpritePalette(int Palette, const rc_Color Colors[RC_SPRITE_PALETTE_COLORS])
 {
-    if (rc_dmg()) return;
-    rc__display_sprite_colors(palette, colors);
+    if (rc_Dmg()) return;
+    rc__DisplaySpriteColors(Palette, Colors);
 }
 
-void rc_palette_load(const rc_palette_data *data)
+void rc_PaletteLoad(const rc_PaletteData *Data)
 {
     int i, n;
-    if (rc_dmg() || !data) return;
-    if (data->bg) {
-        n = data->bg_count > RC_BG_PALETTES ? RC_BG_PALETTES : data->bg_count;
-        for (i = 0; i < n; i++) rc_bg_palette(i, data->bg + i * RC_BG_PALETTE_COLORS);
+    if (rc_Dmg() || !Data) return;
+    if (Data->Bg) {
+        n = Data->BgCount > RC_BG_PALETTES ? RC_BG_PALETTES : Data->BgCount;
+        for (i = 0; i < n; i++) rc_BgPalette(i, Data->Bg + i * RC_BG_PALETTE_COLORS);
     }
-    if (data->sprite) {
-        n = data->sprite_count > RC_SPRITE_PALETTES ? RC_SPRITE_PALETTES : data->sprite_count;
-        for (i = 0; i < n; i++) rc_sprite_palette(i, data->sprite + i * RC_SPRITE_PALETTE_COLORS);
+    if (Data->Sprite) {
+        n = Data->SpriteCount > RC_SPRITE_PALETTES ? RC_SPRITE_PALETTES : Data->SpriteCount;
+        for (i = 0; i < n; i++) rc_SpritePalette(i, Data->Sprite + i * RC_SPRITE_PALETTE_COLORS);
     }
 }
 
 /* --- Tile banks ---------------------------------------------------------- */
 
-int rc_banks_setup(const int *sizes, int count)
+int rc_BanksSetup(const int *Sizes, int Count)
 {
-    int i, g, s, used = 0;
+    int i, g, s, Used = 0;
 
-    memset(g_tiles, 0, sizeof g_tiles);
-    memset(g_loaded, 0, sizeof g_loaded);
-    memset(g_banks, 0, sizeof g_banks);
-    g_bank_count = 0;
+    memset(TilePool, 0, sizeof TilePool);
+    memset(Loaded, 0, sizeof Loaded);
+    memset(Banks, 0, sizeof Banks);
+    BankCount = 0;
     for (g = 0; g < 2; g++)
-        for (s = 0; s < RC_BIND_SLOTS; s++) { g_slots[g][s].bank = RC_NO_BANK; g_slots[g][s].first = 0; }
+        for (s = 0; s < RC_BIND_SLOTS; s++) { Slots[g][s].Bank = RC_NO_BANK; Slots[g][s].First = 0; }
 
-    if (!sizes || count <= 0) return 0;
-    if (count > max_banks()) count = max_banks();
+    if (!Sizes || Count <= 0) return 0;
+    if (Count > MaxBanks()) Count = MaxBanks();
 
-    for (i = 0; i < count; i++) {
-        int size = sizes[i] < 0 ? 0 : sizes[i];
-        if (size > max_tiles() - used) size = max_tiles() - used;
-        g_banks[i].first = used;
-        g_banks[i].size = size;
-        used += size;
+    for (i = 0; i < Count; i++) {
+        int Size = Sizes[i] < 0 ? 0 : Sizes[i];
+        if (Size > MaxTiles() - Used) Size = MaxTiles() - Used;
+        Banks[i].First = Used;
+        Banks[i].Size = Size;
+        Used += Size;
     }
-    g_bank_count = count;
-    return count;
+    BankCount = Count;
+    return Count;
 }
 
-int rc_bank_count(void) { return g_bank_count; }
+int rc_BankCount(void) { return BankCount; }
 
-int rc_bank_size(int bank)
+int rc_BankSize(int Bank)
 {
-    return (bank < 0 || bank >= g_bank_count) ? 0 : g_banks[bank].size;
+    return (Bank < 0 || Bank >= BankCount) ? 0 : Banks[Bank].Size;
 }
 
-void rc_bank_load(int bank, int first, const uint8_t *tiles, int count)
+void rc_BankLoad(int Bank, int First, const uint8_t *Tiles, int Count)
 {
-    int i, size = rc_bank_size(bank);
-    if (!tiles || count <= 0 || first < 0 || first >= size) return;
-    if (count > size - first) count = size - first;
-    for (i = 0; i < count; i++) {
-        int t = g_banks[bank].first + first + i;
-        memcpy(g_tiles[t], tiles + i * RC_TILE_BYTES, RC_TILE_BYTES);
-        g_loaded[t] = true;
+    int i, Size = rc_BankSize(Bank);
+    if (!Tiles || Count <= 0 || First < 0 || First >= Size) return;
+    if (Count > Size - First) Count = Size - First;
+    for (i = 0; i < Count; i++) {
+        int t = Banks[Bank].First + First + i;
+        memcpy(TilePool[t], Tiles + i * RC_TILE_BYTES, RC_TILE_BYTES);
+        Loaded[t] = true;
     }
 }
 
-void rc_bank_clear(int bank)
+void rc_BankClear(int Bank)
 {
-    int size = rc_bank_size(bank);
-    if (size == 0) return;
-    memset(g_tiles[g_banks[bank].first], 0, (size_t)size * RC_TILE_BYTES);
-    memset(&g_loaded[g_banks[bank].first], 0, (size_t)size * sizeof g_loaded[0]);
+    int Size = rc_BankSize(Bank);
+    if (Size == 0) return;
+    memset(TilePool[Banks[Bank].First], 0, (size_t)Size * RC_TILE_BYTES);
+    memset(&Loaded[Banks[Bank].First], 0, (size_t)Size * sizeof Loaded[0]);
 }
 
-static void bind(int group, int slot, int bank, int first)
+static void Bind(int Group, int Slot, int Bank, int First)
 {
-    if (slot < 0 || slot >= bind_slots()) return;
-    if (first < 0 || first >= rc_bank_size(bank)) {
-        g_slots[group][slot].bank = RC_NO_BANK;
-        g_slots[group][slot].first = 0;
+    if (Slot < 0 || Slot >= BindSlots()) return;
+    if (First < 0 || First >= rc_BankSize(Bank)) {
+        Slots[Group][Slot].Bank = RC_NO_BANK;
+        Slots[Group][Slot].First = 0;
         return;
     }
-    g_slots[group][slot].bank = bank;
-    g_slots[group][slot].first = first;
+    Slots[Group][Slot].Bank = Bank;
+    Slots[Group][Slot].First = First;
 }
 
-void rc_bg_bind(int slot, int bank, int first)     { bind(GROUP_BG, slot, bank, first); }
-void rc_sprite_bind(int slot, int bank, int first) { bind(GROUP_SPRITE, slot, bank, first); }
+void rc_BgBind(int Slot, int Bank, int First)      { Bind(GROUP_BG, Slot, Bank, First); }
+void rc_SpriteBind(int Slot, int Bank, int First)  { Bind(GROUP_SPRITE, Slot, Bank, First); }
 
-static const uint8_t *tile_at(int group, int slot, int index)
+static const uint8_t *TileAt(int Group, int Slot, int Index)
 {
-    const slot_t *s = &g_slots[group][slot];
-    int offset;
-    if (s->bank == RC_NO_BANK) return NULL;
-    offset = s->first + index;
-    if (offset >= g_banks[s->bank].size) return NULL;
-    return g_tiles[g_banks[s->bank].first + offset];
+    const BindSlot *s = &Slots[Group][Slot];
+    int Offset;
+    if (s->Bank == RC_NO_BANK) return NULL;
+    Offset = s->First + Index;
+    if (Offset >= Banks[s->Bank].Size) return NULL;
+    return TilePool[Banks[s->Bank].First + Offset];
 }
 
 /* --- Maps ---------------------------------------------------------------- */
 
-static bool layer_ok(int layer) { return layer == RC_LAYER_BG || layer == RC_LAYER_WINDOW; }
-static bool cell_ok(int x, int y) { return x >= 0 && x < RC_MAP_SIZE && y >= 0 && y < RC_MAP_SIZE; }
+static bool LayerOk(int Layer) { return Layer == RC_LAYER_BG || Layer == RC_LAYER_WINDOW; }
+static bool CellOk(int x, int y) { return x >= 0 && x < RC_MAP_SIZE && y >= 0 && y < RC_MAP_SIZE; }
 
-void rc_map_set(int layer, int x, int y, rc_map_entry entry)
+void rc_MapSet(int Layer, int x, int y, rc_MapEntry Entry)
 {
-    if (layer_ok(layer) && cell_ok(x, y)) g_maps[layer][y][x] = mask_entry(entry);
+    if (LayerOk(Layer) && CellOk(x, y)) Maps[Layer][y][x] = MaskEntry(Entry);
 }
 
-rc_map_entry rc_map_get(int layer, int x, int y)
+rc_MapEntry rc_MapGet(int Layer, int x, int y)
 {
-    rc_map_entry zero = { 0, 0 };
-    return (layer_ok(layer) && cell_ok(x, y)) ? g_maps[layer][y][x] : zero;
+    rc_MapEntry Zero = { 0, 0 };
+    return (LayerOk(Layer) && CellOk(x, y)) ? Maps[Layer][y][x] : Zero;
 }
 
-void rc_map_fill(int layer, rc_map_entry entry)
+void rc_MapFill(int Layer, rc_MapEntry Entry)
 {
     int x, y;
-    if (!layer_ok(layer)) return;
-    entry = mask_entry(entry);
+    if (!LayerOk(Layer)) return;
+    Entry = MaskEntry(Entry);
     for (y = 0; y < RC_MAP_SIZE; y++)
-        for (x = 0; x < RC_MAP_SIZE; x++) g_maps[layer][y][x] = entry;
+        for (x = 0; x < RC_MAP_SIZE; x++) Maps[Layer][y][x] = Entry;
 }
 
-void rc_map_load(int layer, int x, int y, const rc_map_data *map)
+void rc_MapLoad(int Layer, int x, int y, const rc_MapData *Map)
 {
     int r, c;
-    if (!layer_ok(layer) || !map || !map->entries) return;
-    for (r = 0; r < map->height; r++)
-        for (c = 0; c < map->width; c++)
-            rc_map_set(layer, x + c, y + r, map->entries[r * map->width + c]);
+    if (!LayerOk(Layer) || !Map || !Map->Entries) return;
+    for (r = 0; r < Map->Height; r++)
+        for (c = 0; c < Map->Width; c++)
+            rc_MapSet(Layer, x + c, y + r, Map->Entries[r * Map->Width + c]);
 }
 
-void rc_bg_scroll(int x, int y)
+void rc_BgScroll(int x, int y)
 {
-    g_scroll_x = x & 255;
-    g_scroll_y = y & 255;
+    ScrollX = x & 255;
+    ScrollY = y & 255;
 }
 
-void rc_window_position(int x, int y)
+void rc_WindowPosition(int x, int y)
 {
-    g_win_x = x < -7 ? -7 : x;
-    g_win_y = y;
+    WinX = x < -7 ? -7 : x;
+    WinY = y;
 }
 
-void rc_window_show(bool show) { g_win_show = show; }
+void rc_WindowShow(bool Show) { WinShow = Show; }
 
 /* --- Sprites ------------------------------------------------------------- */
 
-static bool sprite_ok(int i) { return i >= 0 && i < RC_MAX_SPRITES; }
+static bool SpriteOk(int i) { return i >= 0 && i < RC_MAX_SPRITES; }
 
-void rc_sprite_size(int size)
+void rc_SpriteSize(int Size)
 {
-    if (size == RC_SPRITE_8X8) g_sprite_height = 8;
-    else if (size == RC_SPRITE_8X16) g_sprite_height = 16;
+    if (Size == RC_SPRITE_8X8) SpriteHeight = 8;
+    else if (Size == RC_SPRITE_8X16) SpriteHeight = 16;
 }
 
-void rc_sprite_set(int sprite, int x, int y, uint8_t tile, uint8_t attr)
+void rc_SpriteSet(int Sprite, int x, int y, uint8_t Tile, uint8_t Attr)
 {
-    if (!sprite_ok(sprite)) return;
-    g_sprites[sprite].x = (int16_t)clamp16(x);
-    g_sprites[sprite].y = (int16_t)clamp16(y);
-    g_sprites[sprite].tile = tile;
-    g_sprites[sprite].attr = mask_attr(attr);
-    g_sprites[sprite].visible = true;
+    if (!SpriteOk(Sprite)) return;
+    Sprites[Sprite].x = (int16_t)Clamp16(x);
+    Sprites[Sprite].y = (int16_t)Clamp16(y);
+    Sprites[Sprite].Tile = Tile;
+    Sprites[Sprite].Attr = MaskAttr(Attr);
+    Sprites[Sprite].Visible = true;
 }
 
-void rc_sprite_move(int sprite, int x, int y)
+void rc_SpriteMove(int Sprite, int x, int y)
 {
-    if (!sprite_ok(sprite)) return;
-    g_sprites[sprite].x = (int16_t)clamp16(x);
-    g_sprites[sprite].y = (int16_t)clamp16(y);
+    if (!SpriteOk(Sprite)) return;
+    Sprites[Sprite].x = (int16_t)Clamp16(x);
+    Sprites[Sprite].y = (int16_t)Clamp16(y);
 }
 
-void rc_sprite_tile(int sprite, uint8_t tile) { if (sprite_ok(sprite)) g_sprites[sprite].tile = tile; }
-void rc_sprite_attr(int sprite, uint8_t attr) { if (sprite_ok(sprite)) g_sprites[sprite].attr = mask_attr(attr); }
-void rc_sprite_show(int sprite, bool show)    { if (sprite_ok(sprite)) g_sprites[sprite].visible = show; }
+void rc_SpriteTile(int Sprite, uint8_t Tile)  { if (SpriteOk(Sprite)) Sprites[Sprite].Tile = Tile; }
+void rc_SpriteAttr(int Sprite, uint8_t Attr)  { if (SpriteOk(Sprite)) Sprites[Sprite].Attr = MaskAttr(Attr); }
+void rc_SpriteShow(int Sprite, bool Show)     { if (SpriteOk(Sprite)) Sprites[Sprite].Visible = Show; }
 
-void rc_sprites_hide_all(void)
+void rc_SpritesHideAll(void)
 {
     int i;
-    for (i = 0; i < RC_MAX_SPRITES; i++) g_sprites[i].visible = false;
+    for (i = 0; i < RC_MAX_SPRITES; i++) Sprites[i].Visible = false;
 }
 
 /* --- Compositor ---------------------------------------------------------- */
 
-static int tile_pixel(const uint8_t *tile, int x, int y)
+static int TilePixel(const uint8_t *Tile, int x, int y)
 {
-    int bit = 7 - x;
-    if (!tile) return 0;
-    return ((tile[y * 2] >> bit) & 1) | (((tile[y * 2 + 1] >> bit) & 1) << 1);
+    int Bit = 7 - x;
+    if (!Tile) return 0;
+    return ((Tile[y * 2] >> Bit) & 1) | (((Tile[y * 2 + 1] >> Bit) & 1) << 1);
 }
 
 /* Reads a background/window pixel at map pixel (mx, my). */
-static int map_pixel(int layer, int mx, int my, uint8_t *attr)
+static int MapPixel(int Layer, int Mx, int My, uint8_t *Attr)
 {
-    rc_map_entry e = g_maps[layer][(my >> 3) & 31][(mx >> 3) & 31];
-    int px = mx & 7, py = my & 7;
-    if (e.attr & RC_FLIP_X) px = 7 - px;
-    if (e.attr & RC_FLIP_Y) py = 7 - py;
-    *attr = e.attr;
-    return tile_pixel(tile_at(GROUP_BG, (e.attr & RC_MAP_SLOT1) ? 1 : 0, e.tile), px, py);
+    rc_MapEntry e = Maps[Layer][(My >> 3) & 31][(Mx >> 3) & 31];
+    int Px = Mx & 7, Py = My & 7;
+    if (e.Attr & RC_FLIP_X) Px = 7 - Px;
+    if (e.Attr & RC_FLIP_Y) Py = 7 - Py;
+    *Attr = e.Attr;
+    return TilePixel(TileAt(GROUP_BG, (e.Attr & RC_MAP_SLOT1) ? 1 : 0, e.Tile), Px, Py);
 }
 
-static int sprite_pixel(const sprite_t *s, int sx, int row)
+static int SpritePixel(const SpriteEntry *s, int Sx, int Row)
 {
-    int tile = s->tile, slot = (s->attr & RC_SPRITE_SLOT1) ? 1 : 0;
-    if (s->attr & RC_FLIP_X) sx = 7 - sx;
-    if (s->attr & RC_FLIP_Y) row = g_sprite_height - 1 - row;
-    if (g_sprite_height == 16) {
-        tile = (tile & 0xFE) | (row >= 8 ? 1 : 0);
-        row &= 7;
+    int Tile = s->Tile, Slot = (s->Attr & RC_SPRITE_SLOT1) ? 1 : 0;
+    if (s->Attr & RC_FLIP_X) Sx = 7 - Sx;
+    if (s->Attr & RC_FLIP_Y) Row = SpriteHeight - 1 - Row;
+    if (SpriteHeight == 16) {
+        Tile = (Tile & 0xFE) | (Row >= 8 ? 1 : 0);
+        Row &= 7;
     }
-    return tile_pixel(tile_at(GROUP_SPRITE, slot, tile), sx, row);
+    return TilePixel(TileAt(GROUP_SPRITE, Slot, Tile), Sx, Row);
 }
 
-static void compose_line(int line)
+static void ComposeLine(int Line)
 {
-    uint8_t bg_value[RC_SCREEN_WIDTH], bg_attr[RC_SCREEN_WIDTH];
-    uint8_t spr_value[RC_SCREEN_WIDTH], spr_index[RC_SCREEN_WIDTH];
-    int x, i, covering = 0, drawn;
+    uint8_t BgValue[RC_SCREEN_WIDTH], BgAttr[RC_SCREEN_WIDTH];
+    uint8_t SprValue[RC_SCREEN_WIDTH], SprIndex[RC_SCREEN_WIDTH];
+    int x, i, Covering = 0, Drawn;
 
     for (x = 0; x < RC_SCREEN_WIDTH; x++) {
-        if (g_win_show && line >= g_win_y && x >= g_win_x)
-            bg_value[x] = (uint8_t)map_pixel(RC_LAYER_WINDOW, x - g_win_x, line - g_win_y, &bg_attr[x]);
+        if (WinShow && Line >= WinY && x >= WinX)
+            BgValue[x] = (uint8_t)MapPixel(RC_LAYER_WINDOW, x - WinX, Line - WinY, &BgAttr[x]);
         else
-            bg_value[x] = (uint8_t)map_pixel(RC_LAYER_BG, x + g_scroll_x, line + g_scroll_y, &bg_attr[x]);
+            BgValue[x] = (uint8_t)MapPixel(RC_LAYER_BG, x + ScrollX, Line + ScrollY, &BgAttr[x]);
     }
 
     /* Check the table in order. Only Y matters, so off-screen X still counts. */
     for (i = 0; i < RC_MAX_SPRITES; i++) {
-        const sprite_t *s = &g_sprites[i];
-        if (s->visible && line >= s->y && line < s->y + g_sprite_height) {
-            g_line_order[line][covering++] = (uint8_t)i;
-            if (covering > RC_MAX_SPRITES_PER_LINE) g_dropped_lines[i]++;
+        const SpriteEntry *s = &Sprites[i];
+        if (s->Visible && Line >= s->y && Line < s->y + SpriteHeight) {
+            LineOrder[Line][Covering++] = (uint8_t)i;
+            if (Covering > RC_MAX_SPRITES_PER_LINE) DroppedLines[i]++;
         }
     }
-    g_line_count[line] = (uint8_t)covering;
-    drawn = covering > RC_MAX_SPRITES_PER_LINE ? RC_MAX_SPRITES_PER_LINE : covering;
+    LineCount[Line] = (uint8_t)Covering;
+    Drawn = Covering > RC_MAX_SPRITES_PER_LINE ? RC_MAX_SPRITES_PER_LINE : Covering;
 
     /* Draw last to first, so the earliest sprite's opaque pixels win. */
-    memset(spr_value, 0, sizeof spr_value);
-    memset(spr_index, 0, sizeof spr_index);
-    for (i = drawn - 1; i >= 0; i--) {
-        int id = g_line_order[line][i], px;
-        const sprite_t *s = &g_sprites[id];
-        for (px = 0; px < RC_TILE_PIXELS; px++) {
-            int sx = s->x + px, v;
-            if (sx < 0 || sx >= RC_SCREEN_WIDTH) continue;
-            v = sprite_pixel(s, px, line - s->y);
-            if (v) { spr_value[sx] = (uint8_t)v; spr_index[sx] = (uint8_t)id; }
+    memset(SprValue, 0, sizeof SprValue);
+    memset(SprIndex, 0, sizeof SprIndex);
+    for (i = Drawn - 1; i >= 0; i--) {
+        int Id = LineOrder[Line][i], Px;
+        const SpriteEntry *s = &Sprites[Id];
+        for (Px = 0; Px < RC_TILE_PIXELS; Px++) {
+            int Sx = s->x + Px, v;
+            if (Sx < 0 || Sx >= RC_SCREEN_WIDTH) continue;
+            v = SpritePixel(s, Px, Line - s->y);
+            if (v) { SprValue[Sx] = (uint8_t)v; SprIndex[Sx] = (uint8_t)Id; }
         }
     }
 
     for (x = 0; x < RC_SCREEN_WIDTH; x++) {
-        bool show_sprite = spr_value[x] != 0;
-        if (show_sprite && bg_value[x] != 0 &&
-            ((bg_attr[x] & RC_MAP_PRIORITY) || (g_sprites[spr_index[x]].attr & RC_SPRITE_BEHIND)))
-            show_sprite = false;
+        bool ShowSprite = SprValue[x] != 0;
+        if (ShowSprite && BgValue[x] != 0 &&
+            ((BgAttr[x] & RC_MAP_PRIORITY) || (Sprites[SprIndex[x]].Attr & RC_SPRITE_BEHIND)))
+            ShowSprite = false;
 
-        if (show_sprite) {
-            int pal = g_sprites[spr_index[x]].attr & 7, c = spr_value[x] - 1;
-            g_frame[line][x] = g_spr_pal[pal][c];
-            g_colors_shown |= (uint64_t)1 << (RC_BG_PALETTES * RC_BG_PALETTE_COLORS + pal * RC_SPRITE_PALETTE_COLORS + c);
+        if (ShowSprite) {
+            int Pal = Sprites[SprIndex[x]].Attr & 7, c = SprValue[x] - 1;
+            Frame[Line][x] = SprPal[Pal][c];
+            ColorsShown |= (uint64_t)1 << (RC_BG_PALETTES * RC_BG_PALETTE_COLORS + Pal * RC_SPRITE_PALETTE_COLORS + c);
         } else {
-            int pal = bg_attr[x] & 7;
-            g_frame[line][x] = g_bg_pal[pal][bg_value[x]];
-            g_colors_shown |= (uint64_t)1 << (pal * RC_BG_PALETTE_COLORS + bg_value[x]);
+            int Pal = BgAttr[x] & 7;
+            Frame[Line][x] = BgPal[Pal][BgValue[x]];
+            ColorsShown |= (uint64_t)1 << (Pal * RC_BG_PALETTE_COLORS + BgValue[x]);
         }
     }
 }
 
-void rc__display_compose(void)
+void rc__DisplayCompose(void)
 {
     int x, y;
-    uint8_t *p = g_rgba;
+    uint8_t *p = Rgba;
 
-    memset(g_dropped_lines, 0, sizeof g_dropped_lines);
-    g_colors_shown = 0;
+    memset(DroppedLines, 0, sizeof DroppedLines);
+    ColorsShown = 0;
 
     for (y = 0; y < RC_SCREEN_HEIGHT; y++) {
-        compose_line(y);
+        ComposeLine(y);
         for (x = 0; x < RC_SCREEN_WIDTH; x++) {
-            rc_color c = g_frame[y][x];
+            rc_Color c = Frame[y][x];
             int r = RC_COLOR_R(c), g = RC_COLOR_G(c), b = RC_COLOR_B(c);
             *p++ = (uint8_t)((r << 3) | (r >> 2));
             *p++ = (uint8_t)((g << 3) | (g >> 2));
@@ -413,81 +413,81 @@ void rc__display_compose(void)
     }
 }
 
-const uint8_t *rc__display_rgba(void) { return g_rgba; }
+const uint8_t *rc__DisplayRgba(void) { return Rgba; }
 
 /* --- Debug --------------------------------------------------------------- */
 
-static int count_reachable(int group)
+static int CountReachable(int Group)
 {
-    static bool seen[RC_MAX_TILES];
+    static bool Seen[RC_MAX_TILES];
     int s, t, n = 0;
-    memset(seen, 0, sizeof seen);
-    for (s = 0; s < bind_slots(); s++) {
-        const slot_t *b = &g_slots[group][s];
-        if (b->bank == RC_NO_BANK) continue;
-        for (t = 0; t < RC_SLOT_TILES && b->first + t < g_banks[b->bank].size; t++) {
-            int id = g_banks[b->bank].first + b->first + t;
-            if (!seen[id]) { seen[id] = true; n++; }
+    memset(Seen, 0, sizeof Seen);
+    for (s = 0; s < BindSlots(); s++) {
+        const BindSlot *b = &Slots[Group][s];
+        if (b->Bank == RC_NO_BANK) continue;
+        for (t = 0; t < RC_SLOT_TILES && b->First + t < Banks[b->Bank].Size; t++) {
+            int Id = Banks[b->Bank].First + b->First + t;
+            if (!Seen[Id]) { Seen[Id] = true; n++; }
         }
     }
     return n;
 }
 
-void rc__dbg_usage(rc_usage *out)
+void rc__DbgUsage(rc_Usage *Out)
 {
-    int i, best = 0;
-    uint64_t bits;
-    if (!out) return;
-    memset(out, 0, sizeof *out);
+    int i, Best = 0;
+    uint64_t Bits;
+    if (!Out) return;
+    memset(Out, 0, sizeof *Out);
 
-    out->banks = g_bank_count;
-    for (i = 0; i < g_bank_count; i++) out->tiles_reserved += g_banks[i].size;
-    for (i = 0; i < RC_MAX_TILES; i++) if (g_loaded[i]) out->tiles_loaded++;
-    out->bg_tiles_bound = count_reachable(GROUP_BG);
-    out->sprite_tiles_bound = count_reachable(GROUP_SPRITE);
+    Out->Banks = BankCount;
+    for (i = 0; i < BankCount; i++) Out->TilesReserved += Banks[i].Size;
+    for (i = 0; i < RC_MAX_TILES; i++) if (Loaded[i]) Out->TilesLoaded++;
+    Out->BgTilesBound = CountReachable(GROUP_BG);
+    Out->SpriteTilesBound = CountReachable(GROUP_SPRITE);
 
     for (i = 0; i < RC_MAX_SPRITES; i++) {
-        if (g_sprites[i].visible) out->sprites_visible++;
-        if (g_dropped_lines[i]) out->sprites_dropped++;
+        if (Sprites[i].Visible) Out->SpritesVisible++;
+        if (DroppedLines[i]) Out->SpritesDropped++;
     }
 
-    out->busiest_line = -1;
+    Out->BusiestLine = -1;
     for (i = 0; i < RC_SCREEN_HEIGHT; i++)
-        if (g_line_count[i] > best) { best = g_line_count[i]; out->busiest_line = i; }
-    out->busiest_line_sprites = best;
+        if (LineCount[i] > Best) { Best = LineCount[i]; Out->BusiestLine = i; }
+    Out->BusiestLineSprites = Best;
 
-    for (bits = g_colors_shown; bits; bits &= bits - 1) out->palette_colors_shown++;
-    out->warnings = rc__warning_count();
+    for (Bits = ColorsShown; Bits; Bits &= Bits - 1) Out->PaletteColorsShown++;
+    Out->Warnings = rc__WarningCount();
 }
 
-void rc__dbg_line(int line, rc_line_info *out)
+void rc__DbgLine(int Line, rc_LineInfo *Out)
 {
     int i;
-    if (!out) return;
-    memset(out, 0, sizeof *out);
-    if (line < 0 || line >= RC_SCREEN_HEIGHT) return;
-    out->covering = g_line_count[line];
-    for (i = 0; i < out->covering; i++) {
-        if (i < RC_MAX_SPRITES_PER_LINE) out->drawn[out->drawn_count++] = g_line_order[line][i];
-        else out->dropped[out->dropped_count++] = g_line_order[line][i];
+    if (!Out) return;
+    memset(Out, 0, sizeof *Out);
+    if (Line < 0 || Line >= RC_SCREEN_HEIGHT) return;
+    Out->Covering = LineCount[Line];
+    for (i = 0; i < Out->Covering; i++) {
+        if (i < RC_MAX_SPRITES_PER_LINE) Out->Drawn[Out->DrawnCount++] = LineOrder[Line][i];
+        else Out->Dropped[Out->DroppedCount++] = LineOrder[Line][i];
     }
 }
 
-int rc__dbg_dropped(int out[RC_MAX_SPRITES])
+int rc__DbgDropped(int Out[RC_MAX_SPRITES])
 {
     int i, n = 0;
     for (i = 0; i < RC_MAX_SPRITES; i++)
-        if (g_dropped_lines[i]) { if (out) out[n] = i; n++; }
+        if (DroppedLines[i]) { if (Out) Out[n] = i; n++; }
     return n;
 }
 
-int rc__dbg_sprite_dropped_lines(int sprite)
+int rc__DbgSpriteDroppedLines(int Sprite)
 {
-    return sprite_ok(sprite) ? g_dropped_lines[sprite] : 0;
+    return SpriteOk(Sprite) ? DroppedLines[Sprite] : 0;
 }
 
-rc_color rc__dbg_pixel(int x, int y)
+rc_Color rc__DbgPixel(int x, int y)
 {
     if (x < 0 || x >= RC_SCREEN_WIDTH || y < 0 || y >= RC_SCREEN_HEIGHT) return 0;
-    return g_frame[y][x];
+    return Frame[y][x];
 }

@@ -9,81 +9,81 @@
  * looks like a DMG. */
 #define GREENSCALE { RC_RGB(19, 23, 1), RC_RGB(17, 21, 1), RC_RGB(6, 12, 6), RC_RGB(1, 7, 1) }
 
-static bool     g_dmg;
-static uint8_t  g_bgp[RC_DMG_SHADES];
-static uint8_t  g_obp[RC_DMG_SPRITE_PALETTES][RC_SPRITE_PALETTE_COLORS];
-static rc_color g_ramp[1 + RC_DMG_SPRITE_PALETTES][RC_DMG_SHADES] = {
+static bool     Dmg;
+static uint8_t  Bgp[RC_DMG_SHADES];
+static uint8_t  Obp[RC_DMG_SPRITE_PALETTES][RC_SPRITE_PALETTE_COLORS];
+static rc_Color Ramps[1 + RC_DMG_SPRITE_PALETTES][RC_DMG_SHADES] = {
     GREENSCALE,     /* the background's */
     GREENSCALE,     /* OBP0's */
     GREENSCALE      /* OBP1's */
 };
 
-static int shade(int s) { return s < 0 ? 0 : s > RC_DMG_SHADES - 1 ? RC_DMG_SHADES - 1 : s; }
+static int Shade(int s) { return s < 0 ? 0 : s > RC_DMG_SHADES - 1 ? RC_DMG_SHADES - 1 : s; }
 
-static void set_ramp(rc_color *dst, const rc_color *src)
+static void SetRamp(rc_Color *Dst, const rc_Color *Src)
 {
     int i;
-    for (i = 0; i < RC_DMG_SHADES; i++) dst[i] = src[i];
+    for (i = 0; i < RC_DMG_SHADES; i++) Dst[i] = Src[i];
 }
 
-void rc__dmg_mode_set(void) { g_dmg = true; }
+void rc__DmgModeSet(void) { Dmg = true; }
 
-bool rc_dmg(void) { return g_dmg; }
+bool rc_Dmg(void) { return Dmg; }
 
 /* The power-on selectors: the plain ramp, pixel value n taking shade n. The colors
  * a shade stands for are the player's, so they are left as they are. */
-void rc__dmg_reset(void)
+void rc__DmgReset(void)
 {
     int i, p;
-    for (i = 0; i < RC_DMG_SHADES; i++) g_bgp[i] = (uint8_t)i;
+    for (i = 0; i < RC_DMG_SHADES; i++) Bgp[i] = (uint8_t)i;
     for (p = 0; p < RC_DMG_SPRITE_PALETTES; p++)
-        for (i = 0; i < RC_SPRITE_PALETTE_COLORS; i++) g_obp[p][i] = (uint8_t)(i + 1);
+        for (i = 0; i < RC_SPRITE_PALETTE_COLORS; i++) Obp[p][i] = (uint8_t)(i + 1);
 }
 
 /* Resolves the selectors into the palettes the compositor reads. */
-void rc__dmg_apply(void)
+void rc__DmgApply(void)
 {
-    rc_color c[RC_DMG_SHADES];
+    rc_Color c[RC_DMG_SHADES];
     int i, p;
 
-    if (!g_dmg) return;
-    for (i = 0; i < RC_BG_PALETTE_COLORS; i++) c[i] = g_ramp[0][g_bgp[i]];
-    rc__display_bg_colors(0, c);
+    if (!Dmg) return;
+    for (i = 0; i < RC_BG_PALETTE_COLORS; i++) c[i] = Ramps[0][Bgp[i]];
+    rc__DisplayBgColors(0, c);
     for (p = 0; p < RC_DMG_SPRITE_PALETTES; p++) {
-        for (i = 0; i < RC_SPRITE_PALETTE_COLORS; i++) c[i] = g_ramp[1 + p][g_obp[p][i]];
-        rc__display_sprite_colors(p, c);
+        for (i = 0; i < RC_SPRITE_PALETTE_COLORS; i++) c[i] = Ramps[1 + p][Obp[p][i]];
+        rc__DisplaySpriteColors(p, c);
     }
 }
 
-void rc_dmg_bg_shades(int s0, int s1, int s2, int s3)
+void rc_DmgBgShades(int S0, int S1, int S2, int S3)
 {
-    if (!g_dmg) return;
-    g_bgp[0] = (uint8_t)shade(s0);
-    g_bgp[1] = (uint8_t)shade(s1);
-    g_bgp[2] = (uint8_t)shade(s2);
-    g_bgp[3] = (uint8_t)shade(s3);
-    rc__dmg_apply();
+    if (!Dmg) return;
+    Bgp[0] = (uint8_t)Shade(S0);
+    Bgp[1] = (uint8_t)Shade(S1);
+    Bgp[2] = (uint8_t)Shade(S2);
+    Bgp[3] = (uint8_t)Shade(S3);
+    rc__DmgApply();
 }
 
-void rc_dmg_sprite_shades(int palette, int s1, int s2, int s3)
+void rc_DmgSpriteShades(int Palette, int S1, int S2, int S3)
 {
-    if (!g_dmg || palette < 0 || palette >= RC_DMG_SPRITE_PALETTES) return;
-    g_obp[palette][0] = (uint8_t)shade(s1);
-    g_obp[palette][1] = (uint8_t)shade(s2);
-    g_obp[palette][2] = (uint8_t)shade(s3);
-    rc__dmg_apply();
+    if (!Dmg || Palette < 0 || Palette >= RC_DMG_SPRITE_PALETTES) return;
+    Obp[Palette][0] = (uint8_t)Shade(S1);
+    Obp[Palette][1] = (uint8_t)Shade(S2);
+    Obp[Palette][2] = (uint8_t)Shade(S3);
+    rc__DmgApply();
 }
 
-void rc_dmg_bg_colors(const rc_color ramp[RC_DMG_SHADES])
+void rc_DmgBgColors(const rc_Color Ramp[RC_DMG_SHADES])
 {
-    if (!g_dmg || !ramp) return;
-    set_ramp(g_ramp[0], ramp);
-    rc__dmg_apply();
+    if (!Dmg || !Ramp) return;
+    SetRamp(Ramps[0], Ramp);
+    rc__DmgApply();
 }
 
-void rc_dmg_sprite_colors(int palette, const rc_color ramp[RC_DMG_SHADES])
+void rc_DmgSpriteColors(int Palette, const rc_Color Ramp[RC_DMG_SHADES])
 {
-    if (!g_dmg || !ramp || palette < 0 || palette >= RC_DMG_SPRITE_PALETTES) return;
-    set_ramp(g_ramp[1 + palette], ramp);
-    rc__dmg_apply();
+    if (!Dmg || !Ramp || Palette < 0 || Palette >= RC_DMG_SPRITE_PALETTES) return;
+    SetRamp(Ramps[1 + Palette], Ramp);
+    rc__DmgApply();
 }

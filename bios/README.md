@@ -25,37 +25,37 @@ knows nothing about. Keeping the boot sequence in the game's own build is what l
 #include "bios.h"
 #include "art.h"
 
-static void apply(int k)
+static void Apply(int k)
 {
-    rc_dmg_bg_colors(ART_DMG_SCHEMES[k].bg);
-    rc_dmg_sprite_colors(0, ART_DMG_SCHEMES[k].obp0);
-    rc_dmg_sprite_colors(1, ART_DMG_SCHEMES[k].obp1);
+    rc_DmgBgColors(ART_DMG_SCHEMES[k].Bg);
+    rc_DmgSpriteColors(0, ART_DMG_SCHEMES[k].Obp0);
+    rc_DmgSpriteColors(1, ART_DMG_SCHEMES[k].Obp1);
 }
 
-static void frame(void *user)
+static void Frame(void *User)
 {
-    if (bios_frame(ART_DMG_SCHEME_COUNT, apply))
+    if (bios_Frame(ART_DMG_SCHEME_COUNT, Apply))
         return;                     /* still booting */
     /* ...the game... */
 }
 
 int main(void)
 {
-    rc_init("my game");
-    rc_run(frame, NULL);
+    rc_Init("my game");
+    rc_Run(Frame, NULL);
     return 0;
 }
 ```
 
-A color game passes `bios_frame(0, NULL)`: it has no scheme to pick, since it names its own colors.
+A color game passes `bios_Frame(0, NULL)`: it has no scheme to pick, since it names its own colors.
 
 | | |
 |---|---|
 | **The logo** | The Zentec wordmark, one 8x8 tile a letter, fading in over 30 frames, held for 90 and out over 30: 150 frames, two and a half seconds. **Placeholder art** - draw the real one in `tools/arted.py` and paste its tiles over `TILES[]` in `bios.c`. |
 | **The picker** | Hold **A + B + C** and press **Up** or **Down** to cycle the schemes. The logo redraws in each one as you go, and a row of four blocks under it shows the whole ramp. The hold does not run down while you are picking, so there is no hurry. DMG games only. |
 | **Skipping** | **Start** ends it at once, keeping the scheme the player is on. |
-| **Handing over** | It ends with `rc_reset()`, so the game gets a clean console at frame 0. A reset keeps the colors that were pushed, because they are the player's and not the game's. |
-| **Both machines** | The same sequence serves a DMG game and a color one. It asks `rc_dmg()` and writes shade selectors or colors to suit, so there is nothing to compile two ways. |
+| **Handing over** | It ends with `rc_Reset()`, so the game gets a clean console at frame 0. A reset keeps the colors that were pushed, because they are the player's and not the game's. |
+| **Both machines** | The same sequence serves a DMG game and a color one. It asks `rc_Dmg()` and writes shade selectors or colors to suit, so there is nothing to compile two ways. |
 
 ## Changing it
 

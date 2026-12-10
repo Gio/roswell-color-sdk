@@ -45,35 +45,35 @@ The SDK ships with an art editor and an audio editor that export assets straight
 #define RC_DEBUG            // optional: must come before the include
 #include "rc_dev.h"
 
-static const uint8_t art[16] = { 0xFF,0x00, 0x81,0x7E, 0x81,0x7E, 0x81,0x7E,
+static const uint8_t Art[16] = { 0xFF,0x00, 0x81,0x7E, 0x81,0x7E, 0x81,0x7E,
                                  0x81,0x7E, 0x81,0x7E, 0x81,0x7E, 0xFF,0x00 };
-static int px = 76;
+static int Px = 76;
 
-static void frame(void *user) {
-    (void)user;
-    if (rc_held(RC_BTN_LEFT))  px--;
-    if (rc_held(RC_BTN_RIGHT)) px++;
-    rc_sprite_move(0, px, 68);
+static void Frame(void *User) {
+    (void)User;
+    if (rc_Held(RC_BTN_LEFT))  Px--;
+    if (rc_Held(RC_BTN_RIGHT)) Px++;
+    rc_SpriteMove(0, Px, 68);
 }
 
 int main(void) {
-    static const int bank_sizes[1] = { 16 };
-    static const rc_color colors[3] = {
+    static const int BankSizes[1] = { 16 };
+    static const rc_Color Colors[3] = {
         RC_RGB(31,31,31), RC_RGB(31,0,0), RC_RGB(0,0,0) };
 
-    rc_init("My game");
-    rc_banks_setup(bank_sizes, 1);
-    rc_bank_load(0, 0, art, 1);
-    rc_sprite_bind(0, 0, 0);
-    rc_sprite_palette(0, colors);
-    rc_sprite_set(0, px, 68, 0, RC_SPRITE_PALETTE(0));
-    rc_run(frame, NULL);    // never returns in the browser
+    rc_Init("My game");
+    rc_BanksSetup(BankSizes, 1);
+    rc_BankLoad(0, 0, Art, 1);
+    rc_SpriteBind(0, 0, 0);
+    rc_SpritePalette(0, Colors);
+    rc_SpriteSet(0, Px, 68, 0, RC_SPRITE_PALETTE(0));
+    rc_Run(Frame, NULL);    // never returns in the browser
     return 0;
 }
 ```
 
 Link against `librc.a` and `libraylib.web.a` with `emcc`, then open the generated page through a local web server.
-Programs that use `rc_init_headless()` can also run under Node.js.
+Programs that use `rc_InitHeadless()` can also run under Node.js.
 
 ## Documentation
 
@@ -172,7 +172,7 @@ make test                         # build and run every test program under node
 node build/test/test_sprites.js   # run just one, after a make test
 ```
 
-Twelve headless C programs under [`tests/`](tests/README.md) drive the console with `rc_step()` and check the
+Twelve headless C programs under [`tests/`](tests/README.md) drive the console with `rc_Step()` and check the
 pixels, audio samples, channel state, input state and usage counters against the behaviour `rc_dev.h`
 documents — the clamping and partial-copy rules, the 10-sprites-per-line drop order, sprite priority, the
 opposite-direction input rule, note timing in samples, and the music player's frame timing. Each program

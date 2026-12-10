@@ -30,36 +30,36 @@
  *     #define RC_DEBUG            // optional: must come before the include
  *     #include "rc_dev.h"
  *
- *     static const uint8_t art[16] = { 0xFF,0x00, 0x81,0x7E, 0x81,0x7E, 0x81,0x7E,
+ *     static const uint8_t Art[16] = { 0xFF,0x00, 0x81,0x7E, 0x81,0x7E, 0x81,0x7E,
  *                                      0x81,0x7E, 0x81,0x7E, 0x81,0x7E, 0xFF,0x00 };
- *     static int px = 76;
+ *     static int Px = 76;
  *
- *     static void frame(void *user) {
- *         (void)user;
- *         if (rc_held(RC_BTN_LEFT))  px--;
- *         if (rc_held(RC_BTN_RIGHT)) px++;
- *         rc_sprite_move(0, px, 68);
+ *     static void Frame(void *User) {
+ *         (void)User;
+ *         if (rc_Held(RC_BTN_LEFT))  Px--;
+ *         if (rc_Held(RC_BTN_RIGHT)) Px++;
+ *         rc_SpriteMove(0, Px, 68);
  *     }
  *
  *     int main(void) {
- *         static const int bank_sizes[1] = { 16 };
- *         static const rc_color colors[3] = {
+ *         static const int BankSizes[1] = { 16 };
+ *         static const rc_Color Colors[3] = {
  *             RC_RGB(31,31,31), RC_RGB(31,0,0), RC_RGB(0,0,0) };
  *
- *         rc_init("My game");
- *         rc_banks_setup(bank_sizes, 1);
- *         rc_bank_load(0, 0, art, 1);
- *         rc_sprite_bind(0, 0, 0);
- *         rc_sprite_palette(0, colors);
- *         rc_sprite_set(0, px, 68, 0, RC_SPRITE_PALETTE(0));
- *         rc_run(frame, NULL);    // never returns in the browser
+ *         rc_Init("My game");
+ *         rc_BanksSetup(BankSizes, 1);
+ *         rc_BankLoad(0, 0, Art, 1);
+ *         rc_SpriteBind(0, 0, 0);
+ *         rc_SpritePalette(0, Colors);
+ *         rc_SpriteSet(0, Px, 68, 0, RC_SPRITE_PALETTE(0));
+ *         rc_Run(Frame, NULL);    // never returns in the browser
  *         return 0;
  *     }
  *
  * To build, run make at the project root. The project's Makefile lists its
  * targets. It compiles src/ with Emscripten (emcc) and writes the page, its
  * .js and its .wasm to build/. Open the page through a local web server
- * (`make host`). A program that uses rc_init_headless() can also run under
+ * (`make host`). A program that uses rc_InitHeadless() can also run under
  * Node.js: `node build/<game>.js`. Programs are compiled as strict C99
  * (-std=c99), where Emscripten's EM_ASM macro is unavailable. Use EM_JS
  * instead if you need it.
@@ -94,10 +94,6 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 /* ---------------------------------------------------------------------------
  * 3. LIMITS
@@ -195,24 +191,24 @@ extern "C" {
  * 4. CONSOLE LIFECYCLE AND THE FRAME
  * ---------------------------------------------------------------------------
  *
- * One frame, in rc_run():
+ * One frame, in rc_Run():
  *   1. The 8 inputs are polled, once.
  *   2. Your frame function runs.
  *   3. The picture is composed from the retained state.
  *   4. Music advances one frame and 735 stereo audio samples are mixed.
  *   5. The picture is shown.
  *
- * rc_run() runs game frames at exactly 60 per second on any monitor refresh
+ * rc_Run() runs game frames at exactly 60 per second on any monitor refresh
  * rate. If the browser falls behind it runs at most 4 frames to catch up, then
  * drops the remaining time. While the tab is hidden the browser stops calling
  * it, so the game and its audio pause.
  *
- * rc_step() does steps 1, 3 and 4 immediately and returns, so a test can drive
+ * rc_Step() does steps 1, 3 and 4 immediately and returns, so a test can drive
  * the console without real time passing. Your code runs between calls:
  *
- *     rc_input_feed(RC_BTN_A);
- *     rc_step();
- *     // rc_pressed(RC_BTN_A) is now true
+ *     rc_InputFeed(RC_BTN_A);
+ *     rc_Step();
+ *     // rc_Pressed(RC_BTN_A) is now true
  *
  * Display: the 160x144 picture is scaled by the largest whole number that fits
  * the window (never a fraction), centered, with black borders. The scale is
@@ -220,21 +216,21 @@ extern "C" {
  * 160x144 the scale stays 1 and the picture is cropped.
  * ------------------------------------------------------------------------- */
 
-/* A function called once per frame by rc_run(). */
-typedef void (*rc_frame_fn)(void *user);
+/* A function called once per frame by rc_Run(). */
+typedef void (*rc_FrameFn)(void *User);
 
-/* Opens the display and audio output, then resets the console (see rc_reset).
+/* Opens the display and audio output, then resets the console (see rc_Reset).
  * Call once, before anything else. Calling it again only resets the console.
- * title: browser tab title. NULL means "Roswell Color". */
-void rc_init(const char *title);
+ * Title: browser tab title. NULL means "Roswell Color". */
+void rc_Init(const char *Title);
 
 /* Starts the console with no window, audio device or real input devices, for
- * automated tests. It works in the browser and under Node.js. rc_step() and
- * every query work normally. rc_run() returns immediately. Resets the console.
+ * automated tests. It works in the browser and under Node.js. rc_Step() and
+ * every query work normally. rc_Run() returns immediately. Resets the console.
  * May be called repeatedly to start each test from a clean console.
- * The mode is fixed by whichever init runs first: after this call rc_init() only
+ * The mode is fixed by whichever init runs first: after this call rc_Init() only
  * resets, and if a window is already open this call only resets. */
-void rc_init_headless(void);
+void rc_InitHeadless(void);
 
 /* Returns every setting to its power-on state:
  *   no banks or tiles; all slots unbound; all palettes black; both maps filled
@@ -245,21 +241,21 @@ void rc_init_headless(void);
  *   the DMG shade selectors back to 0,1,2,3; debug counters cleared.
  * The colors a DMG game's shades stand for are the player's, not the game's, and
  * are kept. */
-void rc_reset(void);
+void rc_Reset(void);
 
-/* Runs the game loop, calling frame(user) 60 times per second.
- * In the browser this never returns. frame must not be NULL.
- * With rc_init_headless() it returns immediately without calling frame. */
-void rc_run(rc_frame_fn frame, void *user);
+/* Runs the game loop, calling Frame(User) 60 times per second.
+ * In the browser this never returns. Frame must not be NULL.
+ * With rc_InitHeadless() it returns immediately without calling Frame. */
+void rc_Run(rc_FrameFn Frame, void *User);
 
 /* Advances one frame immediately: polls input, composes the picture and mixes
  * 735 audio samples. Ignored when called from inside a frame function. It does
- * not update the visible window, which only rc_run() does. Read the result with
- * rc_debug_pixel() and rc_debug_audio(). */
-void rc_step(void);
+ * not update the visible window, which only rc_Run() does. Read the result with
+ * rc_DebugPixel() and rc_DebugAudio(). */
+void rc_Step(void);
 
 /* Number of frames completed since the last reset. */
-uint32_t rc_frame_count(void);
+uint32_t rc_FrameCount(void);
 
 
 /* ---------------------------------------------------------------------------
@@ -271,25 +267,25 @@ uint32_t rc_frame_count(void);
  * (v << 3) | (v >> 2), with no LCD color correction.
  * ------------------------------------------------------------------------- */
 
-typedef uint16_t rc_color;
+typedef uint16_t rc_Color;
 
 /* Builds a color from channels 0..31. Higher bits of each channel are dropped. */
 #define RC_RGB(r, g, b) \
-    ((rc_color)(((r) & 31) | (((g) & 31) << 5) | (((b) & 31) << 10)))
+    ((rc_Color)(((r) & 31) | (((g) & 31) << 5) | (((b) & 31) << 10)))
 
 #define RC_COLOR_R(c) ((c) & 31)
 #define RC_COLOR_G(c) (((c) >> 5) & 31)
 #define RC_COLOR_B(c) (((c) >> 10) & 31)
 
 /* Sets background palette 0..RC_BG_PALETTES-1 from 4 colors. Pixel values 0..3
- * use colors[0..3]. A DMG game names no colors of its own, so this does
+ * use Colors[0..3]. A DMG game names no colors of its own, so this does
  * nothing in a DMG build: set shades instead (section 13). */
-void rc_bg_palette(int palette, const rc_color colors[RC_BG_PALETTE_COLORS]);
+void rc_BgPalette(int Palette, const rc_Color Colors[RC_BG_PALETTE_COLORS]);
 
 /* Sets sprite palette 0..RC_SPRITE_PALETTES-1 from 3 colors. Sprite pixel
- * values 1..3 use colors[0..2]. Pixel value 0 is always transparent and has no
+ * values 1..3 use Colors[0..2]. Pixel value 0 is always transparent and has no
  * color. Does nothing in a DMG build (section 13). */
-void rc_sprite_palette(int palette, const rc_color colors[RC_SPRITE_PALETTE_COLORS]);
+void rc_SpritePalette(int Palette, const rc_Color Colors[RC_SPRITE_PALETTE_COLORS]);
 
 
 /* ---------------------------------------------------------------------------
@@ -315,37 +311,37 @@ void rc_sprite_palette(int palette, const rc_color colors[RC_SPRITE_PALETTE_COLO
  * swaps art. It copies nothing.
  * ------------------------------------------------------------------------- */
 
-/* Passing this as a bank to rc_bg_bind/rc_sprite_bind unbinds the slot. */
+/* Passing this as a bank to rc_BgBind/rc_SpriteBind unbinds the slot. */
 #define RC_NO_BANK (-1)
 
-/* Replaces the whole bank layout. Bank i gets sizes[i] tiles. All tile data is
+/* Replaces the whole bank layout. Bank i gets Sizes[i] tiles. All tile data is
  * cleared to zero and all slots are unbound.
  * - More than RC_MAX_BANKS banks: the extra banks are not created.
  * - A negative size counts as 0.
  * - When the 768-tile pool runs out, that bank is cut to the tiles left and
  *   later banks get size 0.
- * Returns the number of banks created. Use rc_bank_size() to read actual sizes. */
-int rc_banks_setup(const int *sizes, int count);
+ * Returns the number of banks created. Use rc_BankSize() to read actual sizes. */
+int rc_BanksSetup(const int *Sizes, int Count);
 
 /* Number of banks in the current layout. */
-int rc_bank_count(void);
+int rc_BankCount(void);
 
 /* Actual size of a bank in tiles, or 0 if it doesn't exist. */
-int rc_bank_size(int bank);
+int rc_BankSize(int Bank);
 
-/* Copies count tiles (16 bytes each) into a bank, starting at tile first.
+/* Copies Count tiles (16 bytes each) into a bank, starting at tile First.
  * The data is copied, so it need not stay valid. Tiles past the end of the
  * bank are not copied. */
-void rc_bank_load(int bank, int first, const uint8_t *tiles, int count);
+void rc_BankLoad(int Bank, int First, const uint8_t *Tiles, int Count);
 
 /* Zeroes all tiles of a bank and marks them as not loaded. */
-void rc_bank_clear(int bank);
+void rc_BankClear(int Bank);
 
-/* Points background/window slot 0..1 at tiles first..first+255 of a bank. */
-void rc_bg_bind(int slot, int bank, int first);
+/* Points background/window slot 0..1 at tiles First..First+255 of a bank. */
+void rc_BgBind(int Slot, int Bank, int First);
 
-/* Points sprite slot 0..1 at tiles first..first+255 of a bank. */
-void rc_sprite_bind(int slot, int bank, int first);
+/* Points sprite slot 0..1 at tiles First..First+255 of a bank. */
+void rc_SpriteBind(int Slot, int Bank, int First);
 
 
 /* ---------------------------------------------------------------------------
@@ -365,7 +361,7 @@ void rc_sprite_bind(int slot, int bank, int first);
  *   RC_MAP_PRIORITY    this tile's pixel values 1..3 draw over all sprites
  *
  * In a DMG build the attribute byte does not exist. It is cleared as the cell
- * is written, so none of the bits above have any effect and rc_map_get() reads
+ * is written, so none of the bits above have any effect and rc_MapGet() reads
  * back attr 0. See section 13.
  * ------------------------------------------------------------------------- */
 
@@ -378,42 +374,42 @@ enum { RC_LAYER_BG = 0, RC_LAYER_WINDOW = 1 };
 #define RC_MAP_PRIORITY    0x80
 
 /* One map cell. */
-typedef struct rc_map_entry {
-    uint8_t tile;   /* tile index 0..255 within the chosen slot */
-    uint8_t attr;   /* attribute bits above */
-} rc_map_entry;
+typedef struct rc_MapEntry {
+    uint8_t Tile;   /* tile index 0..255 within the chosen slot */
+    uint8_t Attr;   /* attribute bits above */
+} rc_MapEntry;
 
-/* A rectangular map stored as width*height entries, row by row. See section 11. */
-typedef struct rc_map_data {
-    const rc_map_entry *entries;
-    uint8_t width;   /* 1..32 */
-    uint8_t height;  /* 1..32 */
-} rc_map_data;
+/* A rectangular map stored as Width*Height entries, row by row. See section 11. */
+typedef struct rc_MapData {
+    const rc_MapEntry *Entries;
+    uint8_t Width;   /* 1..32 */
+    uint8_t Height;  /* 1..32 */
+} rc_MapData;
 
 /* Sets one cell. x and y are 0..31. */
-void rc_map_set(int layer, int x, int y, rc_map_entry entry);
+void rc_MapSet(int Layer, int x, int y, rc_MapEntry Entry);
 
 /* Reads one cell. Out-of-range arguments return a zero entry. */
-rc_map_entry rc_map_get(int layer, int x, int y);
+rc_MapEntry rc_MapGet(int Layer, int x, int y);
 
 /* Sets every cell of a layer. */
-void rc_map_fill(int layer, rc_map_entry entry);
+void rc_MapFill(int Layer, rc_MapEntry Entry);
 
 /* Copies a rectangular map onto a layer with its top-left at (x, y). Cells
  * outside the 32x32 map are not copied. */
-void rc_map_load(int layer, int x, int y, const rc_map_data *map);
+void rc_MapLoad(int Layer, int x, int y, const rc_MapData *Map);
 
 /* Sets the background scroll: the map pixel shown at the screen's top-left.
  * Values wrap around at 256, so any integer is valid. */
-void rc_bg_scroll(int x, int y);
+void rc_BgScroll(int x, int y);
 
 /* Places the window's top-left corner on screen. x below -7 counts as -7, the
  * furthest left the hardware allows. A negative y shifts the window's content
  * up. A window with x >= 160 or y >= 144 is entirely off screen. */
-void rc_window_position(int x, int y);
+void rc_WindowPosition(int x, int y);
 
 /* Shows or hides the window. It starts hidden. */
-void rc_window_show(bool show);
+void rc_WindowShow(bool Show);
 
 
 /* ---------------------------------------------------------------------------
@@ -464,22 +460,22 @@ void rc_window_show(bool show);
 enum { RC_SPRITE_8X8 = 0, RC_SPRITE_8X16 = 1 };
 
 /* Sets the size of ALL sprites: RC_SPRITE_8X8 or RC_SPRITE_8X16. */
-void rc_sprite_size(int size);
+void rc_SpriteSize(int Size);
 
 /* Sets every field of a sprite and makes it visible. x and y are clamped to
  * -32768..32767. */
-void rc_sprite_set(int sprite, int x, int y, uint8_t tile, uint8_t attr);
+void rc_SpriteSet(int Sprite, int x, int y, uint8_t Tile, uint8_t Attr);
 
 /* Changes one part of a sprite. These don't change whether it is visible. */
-void rc_sprite_move(int sprite, int x, int y);
-void rc_sprite_tile(int sprite, uint8_t tile);
-void rc_sprite_attr(int sprite, uint8_t attr);
+void rc_SpriteMove(int Sprite, int x, int y);
+void rc_SpriteTile(int Sprite, uint8_t Tile);
+void rc_SpriteAttr(int Sprite, uint8_t Attr);
 
 /* Makes a sprite visible or hidden, keeping its other fields. */
-void rc_sprite_show(int sprite, bool show);
+void rc_SpriteShow(int Sprite, bool Show);
 
 /* Hides all 40 sprites. */
-void rc_sprites_hide_all(void);
+void rc_SpritesHideAll(void);
 
 
 /* ---------------------------------------------------------------------------
@@ -491,33 +487,33 @@ void rc_sprites_hide_all(void);
  *   RC_CH3  Wave (32 samples of 4 bits)
  *   RC_CH4  Noise (15-bit or 7-bit LFSR)
  *
- * Start a sound by filling an rc_voice and calling rc_audio_play(). Unset fields
+ * Start a sound by filling an rc_Voice and calling rc_AudioPlay(). Unset fields
  * of a C99 designated initializer are zero. Each channel reads only its fields:
  *
  *   field         CH1 CH2 CH3 CH4  range and meaning
- *   period         x   x   x       0..2047, higher is higher pitch
- *   length         x   x   x   x   0 = play until stopped.
+ *   Period         x   x   x       0..2047, higher is higher pitch
+ *   Length         x   x   x   x   0 = play until stopped.
  *                                  1..64 (CH1,2,4) or 1..256 (CH3): plays for
  *                                  length/256 seconds, then stops
- *   volume         x   x       x   0..15, starting volume
- *   env_dir        x   x       x   RC_ENV_DOWN or RC_ENV_UP
- *   env_pace       x   x       x   0 = no envelope. 1..7: volume changes by 1
+ *   Volume         x   x       x   0..15, starting volume
+ *   EnvDir         x   x       x   RC_ENV_DOWN or RC_ENV_UP
+ *   EnvPace        x   x       x   0 = no envelope. 1..7: volume changes by 1
  *                                  every pace/64 s, stopping at 0 or 15
- *   duty           x   x           RC_DUTY_12, _25, _50, _75
- *   sweep_pace     x               0 = no sweep. 1..7: a step every pace/128 s
- *   sweep_dir      x               RC_SWEEP_UP or RC_SWEEP_DOWN
- *   sweep_shift    x               0..7. Each step changes the period by
+ *   Duty           x   x           RC_DUTY_12, _25, _50, _75
+ *   SweepPace      x               0 = no sweep. 1..7: a step every pace/128 s
+ *   SweepDir       x               RC_SWEEP_UP or RC_SWEEP_DOWN
+ *   SweepShift     x               0..7. Each step changes the period by
  *                                  period >> shift. 0 = no sweep
- *   wave_level             x       RC_WAVE_MUTE, _100, _50, _25
- *   noise_width                x   RC_NOISE_15BIT or RC_NOISE_7BIT
- *   noise_shift                x   0..15. 14 and 15 freeze the LFSR
- *   noise_divisor              x   0..7
+ *   WaveLevel              x       RC_WAVE_MUTE, _100, _50, _25
+ *   NoiseWidth                 x   RC_NOISE_15BIT or RC_NOISE_7BIT
+ *   NoiseShift                 x   0..15. 14 and 15 freeze the LFSR
+ *   NoiseDivisor               x   0..7
  *
  * Pitch (the same as the hardware, in real Hz):
  *   CH1, CH2:  131072 / (2048 - period) Hz
  *   CH3:        65536 / (2048 - period) Hz
- *   CH4 LFSR clock: 262144 / (d * 2^noise_shift) Hz, where d = noise_divisor,
- *   or d = 0.5 when noise_divisor is 0.
+ *   CH4 LFSR clock: 262144 / (d * 2^NoiseShift) Hz, where d = NoiseDivisor,
+ *   or d = 0.5 when NoiseDivisor is 0.
  *
  * Timing. Sound time is counted in 44.1 kHz samples, so durations are exact in
  * seconds and don't depend on the frame rate.
@@ -547,59 +543,59 @@ enum { RC_NOISE_15BIT = 0, RC_NOISE_7BIT = 1 };
 enum { RC_PAN_OFF = 0, RC_PAN_LEFT = 1, RC_PAN_RIGHT = 2, RC_PAN_BOTH = 3 };
 
 /* A sound to play on a channel. See the table above. */
-typedef struct rc_voice {
-    uint16_t period;
-    uint16_t length;
-    uint8_t  volume;
-    uint8_t  env_dir;
-    uint8_t  env_pace;
-    uint8_t  duty;
-    uint8_t  sweep_pace;
-    uint8_t  sweep_dir;
-    uint8_t  sweep_shift;
-    uint8_t  wave_level;
-    uint8_t  noise_width;
-    uint8_t  noise_shift;
-    uint8_t  noise_divisor;
-} rc_voice;
+typedef struct rc_Voice {
+    uint16_t Period;
+    uint16_t Length;
+    uint8_t  Volume;
+    uint8_t  EnvDir;
+    uint8_t  EnvPace;
+    uint8_t  Duty;
+    uint8_t  SweepPace;
+    uint8_t  SweepDir;
+    uint8_t  SweepShift;
+    uint8_t  WaveLevel;
+    uint8_t  NoiseWidth;
+    uint8_t  NoiseShift;
+    uint8_t  NoiseDivisor;
+} rc_Voice;
 
 /* Starts (or restarts from its beginning) a sound on a channel. */
-void rc_audio_play(int channel, const rc_voice *voice);
+void rc_AudioPlay(int Channel, const rc_Voice *Voice);
 
 /* Stops a channel immediately. */
-void rc_audio_stop(int channel);
+void rc_AudioStop(int Channel);
 
 /* Changes the pitch of CH1, CH2 or CH3 without restarting the note. On CH1 this
  * also becomes the sweep's current period. Ignored for CH4. */
-void rc_audio_period(int channel, int period);
+void rc_AudioPeriod(int Channel, int Period);
 
 /* Sends a channel to RC_PAN_OFF, _LEFT, _RIGHT or _BOTH. Default is both. */
-void rc_audio_pan(int channel, int pan);
+void rc_AudioPan(int Channel, int Pan);
 
 /* Sets master volume per side, 0..7. Level 0 is 1/8 volume. Default is 7. */
-void rc_audio_master(int left, int right);
+void rc_AudioMaster(int Left, int Right);
 
 /* Loads the 16 bytes of Wave RAM (32 samples). The high nibble of each byte is
  * played first. Takes effect immediately, even during a note. */
-void rc_audio_wave(const uint8_t wave[RC_WAVE_BYTES]);
+void rc_AudioWave(const uint8_t Wave[RC_WAVE_BYTES]);
 
 /* True while the channel is producing sound. */
-bool rc_audio_active(int channel);
+bool rc_AudioActive(int Channel);
 
 /* --- Music (data format in section 11) ----------------------------------- */
 
-typedef struct rc_music rc_music;
+typedef struct rc_Music rc_Music;
 
 /* Starts a song from its first frame, replacing any current song. The data must
  * stay valid while it plays. Music and sound effects share the 4 channels: a
  * later music event on a channel replaces whatever is playing there. */
-void rc_music_play(const rc_music *music);
+void rc_MusicPlay(const rc_Music *Music);
 
 /* Stops the song and silences the channels it has used. */
-void rc_music_stop(void);
+void rc_MusicStop(void);
 
 /* True while a song is playing. */
-bool rc_music_playing(void);
+bool rc_MusicPlaying(void);
 
 
 /* ---------------------------------------------------------------------------
@@ -642,22 +638,22 @@ bool rc_music_playing(void);
 #define RC_BTN_ALL     0xFF
 
 /* True while the input is active. */
-bool rc_held(int buttons);
+bool rc_Held(int Buttons);
 
 /* True only on the frame the input was pressed. */
-bool rc_pressed(int buttons);
+bool rc_Pressed(int Buttons);
 
 /* True only on the frame the player let go of the input. */
-bool rc_released(int buttons);
+bool rc_Released(int Buttons);
 
 /* Feeds input from code. From the next poll on, exactly these inputs count as
  * physically down and real devices are ignored. The state stays until changed,
  * so call it only when the inputs change. Opposite directions follow the same
  * rules as a real player. */
-void rc_input_feed(int buttons);
+void rc_InputFeed(int Buttons);
 
 /* Stops feeding input and returns to real devices. */
-void rc_input_feed_stop(void);
+void rc_InputFeedStop(void);
 
 
 /* ---------------------------------------------------------------------------
@@ -673,65 +669,65 @@ void rc_input_feed_stop(void);
  * leftmost pixel. Pixel value = (high bit << 1) | low bit.
  *
  *     // Row of pixels 0,1,2,3,0,1,2,3 -> low 0x55, high 0x33
- *     static const uint8_t tiles[] = { 0x55,0x33, ... };   // 16 bytes per tile
+ *     static const uint8_t Tiles[] = { 0x55,0x33, ... };   // 16 bytes per tile
  *
- * PALETTES: const rc_color arrays. See rc_palette_data below.
+ * PALETTES: const rc_Color arrays. See rc_PaletteData below.
  *
- * MAPS: a const rc_map_entry array of width*height entries, row by row, wrapped
- * in an rc_map_data (section 7).
+ * MAPS: a const rc_MapEntry array of Width*Height entries, row by row, wrapped
+ * in an rc_MapData (section 7).
  *
  * WAVES: a const uint8_t array of 16 bytes, high nibble played first.
  *
- * MUSIC: a table of timed events, sorted by frame, wrapped in an rc_music.
+ * MUSIC: a table of timed events, sorted by frame, wrapped in an rc_Music.
  *
- *     static const uint8_t lead_wave[16] = { 0x01,0x23, ... };
- *     static const rc_music_event events[] = {
- *         { .frame = 0,  .channel = RC_CH3, .op = RC_MUSIC_WAVE, .wave = lead_wave },
- *         { .frame = 0,  .channel = RC_CH1, .op = RC_MUSIC_PLAY,
- *           .voice = { .period = 1750, .volume = 12, .duty = RC_DUTY_50 } },
- *         { .frame = 30, .channel = RC_CH1, .op = RC_MUSIC_STOP },
+ *     static const uint8_t LeadWave[16] = { 0x01,0x23, ... };
+ *     static const rc_MusicEvent Events[] = {
+ *         { .Frame = 0,  .Channel = RC_CH3, .Op = RC_MUSIC_WAVE, .Wave = LeadWave },
+ *         { .Frame = 0,  .Channel = RC_CH1, .Op = RC_MUSIC_PLAY,
+ *           .Voice = { .Period = 1750, .Volume = 12, .Duty = RC_DUTY_50 } },
+ *         { .Frame = 30, .Channel = RC_CH1, .Op = RC_MUSIC_STOP },
  *     };
- *     static const rc_music song = { events, 3, 60, 0 };   // loops to frame 0
+ *     static const rc_Music Song = { Events, 3, 60, 0 };   // loops to frame 0
  * ------------------------------------------------------------------------- */
 
-/* A set of palettes. bg points to bg_count*4 colors and sprite points to
- * sprite_count*3 colors. Counts are 0..8. */
-typedef struct rc_palette_data {
-    const rc_color *bg;
-    const rc_color *sprite;
-    uint8_t bg_count;
-    uint8_t sprite_count;
-} rc_palette_data;
+/* A set of palettes. Bg points to BgCount*4 colors and Sprite points to
+ * SpriteCount*3 colors. Counts are 0..8. */
+typedef struct rc_PaletteData {
+    const rc_Color *Bg;
+    const rc_Color *Sprite;
+    uint8_t BgCount;
+    uint8_t SpriteCount;
+} rc_PaletteData;
 
 /* Loads palettes 0..count-1 of each kind. */
-void rc_palette_load(const rc_palette_data *data);
+void rc_PaletteLoad(const rc_PaletteData *Data);
 
 /* What a music event does. */
 enum {
-    RC_MUSIC_PLAY = 0,   /* rc_audio_play(channel, &voice) */
-    RC_MUSIC_STOP,       /* rc_audio_stop(channel) */
-    RC_MUSIC_PERIOD,     /* rc_audio_period(channel, value) */
-    RC_MUSIC_PAN,        /* rc_audio_pan(channel, value) */
-    RC_MUSIC_WAVE        /* rc_audio_wave(wave); channel is ignored */
+    RC_MUSIC_PLAY = 0,   /* rc_AudioPlay(Channel, &Voice) */
+    RC_MUSIC_STOP,       /* rc_AudioStop(Channel) */
+    RC_MUSIC_PERIOD,     /* rc_AudioPeriod(Channel, Value) */
+    RC_MUSIC_PAN,        /* rc_AudioPan(Channel, Value) */
+    RC_MUSIC_WAVE        /* rc_AudioWave(Wave); Channel is ignored */
 };
 
-typedef struct rc_music_event {
-    uint32_t frame;        /* frames since song start; must not decrease */
-    uint8_t  channel;      /* RC_CH1..RC_CH4 */
-    uint8_t  op;           /* RC_MUSIC_... */
-    uint16_t value;        /* for RC_MUSIC_PERIOD and RC_MUSIC_PAN */
-    const uint8_t *wave;   /* for RC_MUSIC_WAVE: 16 bytes */
-    rc_voice voice;        /* for RC_MUSIC_PLAY */
-} rc_music_event;
+typedef struct rc_MusicEvent {
+    uint32_t Frame;        /* frames since song start; must not decrease */
+    uint8_t  Channel;      /* RC_CH1..RC_CH4 */
+    uint8_t  Op;           /* RC_MUSIC_... */
+    uint16_t Value;        /* for RC_MUSIC_PERIOD and RC_MUSIC_PAN */
+    const uint8_t *Wave;   /* for RC_MUSIC_WAVE: 16 bytes */
+    rc_Voice Voice;        /* for RC_MUSIC_PLAY */
+} rc_MusicEvent;
 
-/* RC_MUSIC_NO_LOOP as loop_frame makes a song end instead of looping. */
+/* RC_MUSIC_NO_LOOP as LoopFrame makes a song end instead of looping. */
 #define RC_MUSIC_NO_LOOP (-1)
 
-struct rc_music {
-    const rc_music_event *events;
-    uint32_t event_count;
-    uint32_t frame_count;   /* song length in frames (60 = one second) */
-    int32_t  loop_frame;    /* frame to return to at the end, or RC_MUSIC_NO_LOOP */
+struct rc_Music {
+    const rc_MusicEvent *Events;
+    uint32_t EventCount;
+    uint32_t FrameCount;    /* song length in frames (60 = one second) */
+    int32_t  LoopFrame;     /* frame to return to at the end, or RC_MUSIC_NO_LOOP */
 };
 
 
@@ -744,16 +740,16 @@ struct rc_music {
  * depends only on the seed, so a seed replays the same run on every machine,
  * browser and build.
  *
- * rc_reset(), and so rc_init(), seeds it with RC_SEED_DEFAULT. A test that
+ * rc_Reset(), and so rc_Init(), seeds it with RC_SEED_DEFAULT. A test that
  * resets the console gets the same numbers every time it runs.
  *
  * For a different game each time, take a seed from the computer clock, once,
- * after rc_init(). Report it and a player can hand that run back to you:
+ * after rc_Init(). Report it and a player can hand that run back to you:
  *
- *     rc_init("My game");
- *     printf("seed %u\n", (unsigned)rc_seed_from_clock());
+ *     rc_Init("My game");
+ *     printf("seed %u\n", (unsigned)rc_SeedFromClock());
  *     ...
- *     rc_seed(reported_seed);     // replays that run exactly
+ *     rc_Seed(ReportedSeed);      // replays that run exactly
  *
  * The clock seed mixes the local time in whole seconds (time()), the program's
  * own clock (clock()) and a count of calls, so two runs started in the same
@@ -761,32 +757,32 @@ struct rc_music {
  * started: it is the right thing for shuffling a deck and the wrong thing for
  * anything that has to be unpredictable, such as a key.
  *
- * The numbers come out without modulo bias: rc_random_below(6) rolls each of
- * its six values equally often, which rc_random() % 6 does not.
+ * The numbers come out without modulo bias: rc_RandomBelow(6) rolls each of
+ * its six values equally often, which rc_Random() % 6 does not.
  * ------------------------------------------------------------------------- */
 
-/* The seed the console powers on with, and returns to on rc_reset(). */
+/* The seed the console powers on with, and returns to on rc_Reset(). */
 #define RC_SEED_DEFAULT 1u
 
-/* Starts the sequence over from seed. Every 32-bit value is a valid seed. */
-void rc_seed(uint32_t seed);
+/* Starts the sequence over from Seed. Every 32-bit value is a valid seed. */
+void rc_Seed(uint32_t Seed);
 
 /* Builds a seed from the local computer time, seeds the generator with it and
- * returns it, so a run can be recorded and replayed later with rc_seed(). */
-uint32_t rc_seed_from_clock(void);
+ * returns it, so a run can be recorded and replayed later with rc_Seed(). */
+uint32_t rc_SeedFromClock(void);
 
 /* The seed the current sequence started from, whichever call set it. */
-uint32_t rc_seed_current(void);
+uint32_t rc_SeedCurrent(void);
 
 /* The next number in the sequence, 0..4294967295. */
-uint32_t rc_random(void);
+uint32_t rc_Random(void);
 
 /* A number 0..n-1, each as likely as the others. n below 2 returns 0. */
-int rc_random_below(int n);
+int rc_RandomBelow(int n);
 
-/* A number lo..hi, both included, each as likely as the others. A hi below lo
- * returns lo. */
-int rc_random_range(int lo, int hi);
+/* A number Lo..Hi, both included, each as likely as the others. A Hi below Lo
+ * returns Lo. */
+int rc_RandomRange(int Lo, int Hi);
 
 
 /* ---------------------------------------------------------------------------
@@ -810,12 +806,12 @@ int rc_random_range(int lo, int hi);
  * What a DMG game gets:
  *   - RC_MAX_TILES and RC_MAX_BANKS 384. Tiles past the 384th do not exist.
  *   - RC_BIND_SLOTS 1. Slot 1 is the console's second VRAM bank, which a DMG
- *     game cannot see, so rc_bg_bind(1, ...) and rc_sprite_bind(1, ...) do
+ *     game cannot see, so rc_BgBind(1, ...) and rc_SpriteBind(1, ...) do
  *     nothing and RC_MAP_SLOT1 and RC_SPRITE_SLOT1 have no effect.
  *   - One background palette and two sprite palettes.
- *   - No map attributes. rc_map_set(), rc_map_fill() and rc_map_load() store the
+ *   - No map attributes. rc_MapSet(), rc_MapFill() and rc_MapLoad() store the
  *     tile index and clear the attribute byte, so a cell is one byte as it is on
- *     the hardware and rc_map_get() reads back attr 0. The background and the
+ *     the hardware and rc_MapGet() reads back attr 0. The background and the
  *     window have no per-tile palette, flip or priority. Sprites keep their
  *     flips, RC_SPRITE_BEHIND and one palette bit.
  *   - Everything else is unchanged: both layers, the window, 40 sprites, 10 per
@@ -826,20 +822,20 @@ int rc_random_range(int lo, int hi);
  * selectors, 0..3, for the background and three for each sprite palette, and the
  * console decides what a shade looks like:
  *
- *     rc_dmg_bg_shades(0, 1, 2, 3);   // the plain ramp, and the power-on value
- *     rc_dmg_bg_shades(0, 0, 0, 0);   // every background pixel shade 0
+ *     rc_DmgBgShades(0, 1, 2, 3);     // the plain ramp, and the power-on value
+ *     rc_DmgBgShades(0, 0, 0, 0);     // every background pixel shade 0
  *
  * That second line is how a DMG game fades: it rewrites the selectors, never the
- * colors. rc_bg_palette(), rc_sprite_palette() and rc_palette_load() do nothing
+ * colors. rc_BgPalette(), rc_SpritePalette() and rc_PaletteLoad() do nothing
  * in a DMG build, and a debug build says so.
  *
  * Colors. A DMG game never names one. What a shade looks like is the console's
  * to decide: it pushes a ramp of four colors, shade 0 first, for the background
  * and one for each sprite palette.
  *
- *     rc_dmg_bg_colors(s->bg);            // s: a scheme the console offers
- *     rc_dmg_sprite_colors(0, s->obp0);   // OBP0
- *     rc_dmg_sprite_colors(1, s->obp1);   // OBP1
+ *     rc_DmgBgColors(s->Bg);              // s: a scheme the console offers
+ *     rc_DmgSpriteColors(0, s->Obp0);     // OBP0
+ *     rc_DmgSpriteColors(1, s->Obp1);     // OBP1
  *
  * A reset keeps them, since they are the player's choice and not the game's.
  * Until something pushes a ramp, a DMG game is shown on the DMG's own green
@@ -860,54 +856,54 @@ int rc_random_range(int lo, int hi);
  * screen at once; one ramp through all three keeps it to four.
  * ------------------------------------------------------------------------- */
 
-/* Starts the console as a DMG game, otherwise exactly as rc_init() and
- * rc_init_headless() do. In a DMG build those two names come here, so a game
+/* Starts the console as a DMG game, otherwise exactly as rc_Init() and
+ * rc_InitHeadless() do. In a DMG build those two names come here, so a game
  * calls them as usual and never names these. */
-void rc_dmg_init(const char *title);
-void rc_dmg_init_headless(void);
+void rc_DmgInit(const char *Title);
+void rc_DmgInitHeadless(void);
 
 /* True once a DMG game has started the console. */
-bool rc_dmg(void);
+bool rc_Dmg(void);
 
-/* Sets the four background shade selectors. Pixel value 0 takes s0, 1 takes s1,
+/* Sets the four background shade selectors. Pixel value 0 takes S0, 1 takes S1,
  * and so on. Each selector is clamped to 0..3. Does nothing outside DMG mode. */
-void rc_dmg_bg_shades(int s0, int s1, int s2, int s3);
+void rc_DmgBgShades(int S0, int S1, int S2, int S3);
 
 /* Sets the three shade selectors of sprite palette 0 or 1. Sprite pixel values
- * 1..3 take s1..s3; value 0 stays transparent. Each selector is clamped to
+ * 1..3 take S1..S3; value 0 stays transparent. Each selector is clamped to
  * 0..3. Does nothing outside DMG mode. */
-void rc_dmg_sprite_shades(int palette, int s1, int s2, int s3);
+void rc_DmgSpriteShades(int Palette, int S1, int S2, int S3);
 
 /* Sets the colors the shades stand for: a ramp of 4, shade 0 first, for the
  * background and one for each sprite palette (0 is OBP0, 1 is OBP1). This is the
  * console's to set and the player's to choose, so a reset keeps it; a game that
  * sets it is painting its own console. An art project holds the schemes to pick
  * from. Does nothing outside DMG mode, or given no ramp. */
-void rc_dmg_bg_colors(const rc_color ramp[RC_DMG_SHADES]);
-void rc_dmg_sprite_colors(int palette, const rc_color ramp[RC_DMG_SHADES]);
+void rc_DmgBgColors(const rc_Color Ramp[RC_DMG_SHADES]);
+void rc_DmgSpriteColors(int Palette, const rc_Color Ramp[RC_DMG_SHADES]);
 
-/* Picks the init a build asks for. In a DMG build rc_init() and
- * rc_init_headless() are redirected here. */
-static inline void rc__init_mode(const char *title)
+/* Picks the init a build asks for. In a DMG build rc_Init() and
+ * rc_InitHeadless() are redirected here. */
+static inline void rc__InitMode(const char *Title)
 {
 #ifdef RC_DMG
-    (rc_dmg_init)(title);
+    (rc_DmgInit)(Title);
 #else
-    (rc_init)(title);
+    (rc_Init)(Title);
 #endif
 }
-static inline void rc__init_mode_headless(void)
+static inline void rc__InitModeHeadless(void)
 {
 #ifdef RC_DMG
-    (rc_dmg_init_headless)();
+    (rc_DmgInitHeadless)();
 #else
-    (rc_init_headless)();
+    (rc_InitHeadless)();
 #endif
 }
 
 #if defined(RC_DMG) && !defined(RC_DEBUG)
-#define rc_init(...)        rc__init_mode(__VA_ARGS__)
-#define rc_init_headless()  rc__init_mode_headless()
+#define rc_Init(...)        rc__InitMode(__VA_ARGS__)
+#define rc_InitHeadless()   rc__InitModeHeadless()
 #endif
 
 
@@ -929,452 +925,448 @@ static inline void rc__init_mode_headless(void)
  *   - Every SDK call with a limit is replaced by a checked version that prints a
  *     warning with your file and line when it goes over that limit, then does
  *     exactly what the normal function does. Each different warning prints once
- *     per source line, and rc_usage.warnings counts every occurrence.
+ *     per source line, and rc_Usage.Warnings counts every occurrence.
  *   - The console log reports the sprites dropped, whenever that set changes.
  *   - An on-screen panel shows usage against each limit, each audio channel, and
  *     the 8 inputs. It draws over the window, never into the 160x144 picture, so
- *     rc_debug_pixel() is unaffected. Turn it off with rc_debug_overlay(false).
- *   - The rc_debug_* functions below return real data.
+ *     rc_DebugPixel() is unaffected. Turn it off with rc_DebugOverlay(false).
+ *   - The rc_Debug* functions below return real data.
  *
- * Without RC_DEBUG, the rc_debug_* functions still compile but do nothing and
+ * Without RC_DEBUG, the rc_Debug* functions still compile but do nothing and
  * report zeros, so debug calls can be left in a release build.
  *
  * Per-frame values describe the most recently completed frame.
  * ------------------------------------------------------------------------- */
 
 /* Usage against each limit. */
-typedef struct rc_usage {
-    int banks;                  /* banks in the layout, of RC_MAX_BANKS */
-    int tiles_reserved;         /* tiles in all banks, of RC_MAX_TILES */
-    int tiles_loaded;           /* tiles written and not cleared, of RC_MAX_TILES */
-    int bg_tiles_bound;         /* distinct tiles reachable, of RC_MAX_BG_TILES */
-    int sprite_tiles_bound;     /* distinct tiles reachable, of RC_MAX_SPRITE_TILES */
-    int sprites_visible;        /* visible table entries, of RC_MAX_SPRITES */
-    int busiest_line;           /* scanline with the most sprites covering it, or -1 */
-    int busiest_line_sprites;   /* how many cover it (may exceed 10) */
-    int sprites_dropped;        /* sprites dropped on at least one line */
-    int palette_colors_shown;   /* palette entries on screen, of RC_MAX_SCREEN_COLORS */
-    uint32_t warnings;          /* limit warnings since the last reset */
-} rc_usage;
+typedef struct rc_Usage {
+    int Banks;                  /* banks in the layout, of RC_MAX_BANKS */
+    int TilesReserved;          /* tiles in all banks, of RC_MAX_TILES */
+    int TilesLoaded;            /* tiles written and not cleared, of RC_MAX_TILES */
+    int BgTilesBound;           /* distinct tiles reachable, of RC_MAX_BG_TILES */
+    int SpriteTilesBound;       /* distinct tiles reachable, of RC_MAX_SPRITE_TILES */
+    int SpritesVisible;         /* visible table entries, of RC_MAX_SPRITES */
+    int BusiestLine;            /* scanline with the most sprites covering it, or -1 */
+    int BusiestLineSprites;     /* how many cover it (may exceed 10) */
+    int SpritesDropped;         /* sprites dropped on at least one line */
+    int PaletteColorsShown;     /* palette entries on screen, of RC_MAX_SCREEN_COLORS */
+    uint32_t Warnings;          /* limit warnings since the last reset */
+} rc_Usage;
 
 /* Which sprites cover one scanline. */
-typedef struct rc_line_info {
-    int covering;                               /* visible sprites covering the line */
-    int drawn_count;                            /* 0..10 */
-    int dropped_count;                          /* covering - drawn_count */
-    uint8_t drawn[RC_MAX_SPRITES_PER_LINE];     /* sprite indexes, in table order */
-    uint8_t dropped[RC_MAX_SPRITES];            /* sprite indexes, in table order */
-} rc_line_info;
+typedef struct rc_LineInfo {
+    int Covering;                               /* visible sprites covering the line */
+    int DrawnCount;                             /* 0..10 */
+    int DroppedCount;                           /* Covering - DrawnCount */
+    uint8_t Drawn[RC_MAX_SPRITES_PER_LINE];     /* sprite indexes, in table order */
+    uint8_t Dropped[RC_MAX_SPRITES];            /* sprite indexes, in table order */
+} rc_LineInfo;
 
 /* What an audio channel is playing right now. */
-typedef struct rc_channel_info {
-    bool  active;
-    int   period;        /* current period, after any sweep */
-    float frequency_hz;  /* tone frequency, or LFSR clock on CH4 */
-    int   volume;        /* current envelope volume (CH1, CH2, CH4) */
-    int   duty;          /* CH1, CH2 */
-    int   env_dir;
-    int   env_pace;
-    int   length_left;   /* 1/256 s ticks left, 0 = no length limit */
-    int   pan;           /* RC_PAN_... */
-    int   sweep_pace;    /* CH1 */
-    int   sweep_dir;     /* CH1 */
-    int   sweep_shift;   /* CH1 */
-    int   wave_level;    /* CH3 */
-    int   noise_width;   /* CH4 */
-    int   noise_shift;   /* CH4 */
-    int   noise_divisor; /* CH4 */
-} rc_channel_info;
+typedef struct rc_ChannelInfo {
+    bool  Active;
+    int   Period;        /* current period, after any sweep */
+    float FrequencyHz;   /* tone frequency, or LFSR clock on CH4 */
+    int   Volume;        /* current envelope volume (CH1, CH2, CH4) */
+    int   Duty;          /* CH1, CH2 */
+    int   EnvDir;
+    int   EnvPace;
+    int   LengthLeft;    /* 1/256 s ticks left, 0 = no length limit */
+    int   Pan;           /* RC_PAN_... */
+    int   SweepPace;     /* CH1 */
+    int   SweepDir;      /* CH1 */
+    int   SweepShift;    /* CH1 */
+    int   WaveLevel;     /* CH3 */
+    int   NoiseWidth;    /* CH4 */
+    int   NoiseShift;    /* CH4 */
+    int   NoiseDivisor;  /* CH4 */
+} rc_ChannelInfo;
 
 /* The 8 inputs this frame, as RC_BTN_ bitmasks. */
-typedef struct rc_input_info {
-    uint8_t held;       /* active inputs, after opposite-direction rules */
-    uint8_t pressed;
-    uint8_t released;
-    uint8_t physical;   /* physically down, before opposite-direction rules */
-} rc_input_info;
+typedef struct rc_InputInfo {
+    uint8_t Held;       /* active inputs, after opposite-direction rules */
+    uint8_t Pressed;
+    uint8_t Released;
+    uint8_t Physical;   /* physically down, before opposite-direction rules */
+} rc_InputInfo;
 
-/* Library side of the debug API. Use the rc_debug_* functions instead. */
-void rc__dbg_enable(void);
-void rc__dbg_warn(const char *file, int line, const char *fmt, ...);
-void rc__dbg_usage(rc_usage *out);
-void rc__dbg_line(int line, rc_line_info *out);
-int  rc__dbg_dropped(int out[RC_MAX_SPRITES]);
-int  rc__dbg_sprite_dropped_lines(int sprite);
-void rc__dbg_channel(int channel, rc_channel_info *out);
-void rc__dbg_input(rc_input_info *out);
-rc_color rc__dbg_pixel(int x, int y);
-const int16_t *rc__dbg_audio(void);
-void rc__dbg_overlay(bool show);
-void rc__dbg_print(void);
+/* Library side of the debug API. Use the rc_Debug* functions instead. */
+void rc__DbgEnable(void);
+void rc__DbgWarn(const char *File, int Line, const char *Fmt, ...);
+void rc__DbgUsage(rc_Usage *Out);
+void rc__DbgLine(int Line, rc_LineInfo *Out);
+int  rc__DbgDropped(int Out[RC_MAX_SPRITES]);
+int  rc__DbgSpriteDroppedLines(int Sprite);
+void rc__DbgChannel(int Channel, rc_ChannelInfo *Out);
+void rc__DbgInput(rc_InputInfo *Out);
+rc_Color rc__DbgPixel(int x, int y);
+const int16_t *rc__DbgAudio(void);
+void rc__DbgOverlay(bool Show);
+void rc__DbgPrint(void);
 
 #ifdef RC_DEBUG
 
 /* Fills out with usage against each limit. */
-static inline void rc_debug_usage(rc_usage *out) { rc__dbg_usage(out); }
+static inline void rc_DebugUsage(rc_Usage *Out) { rc__DbgUsage(Out); }
 
 /* Fills out with the sprites drawn and dropped on scanline 0..143. */
-static inline void rc_debug_line(int line, rc_line_info *out) { rc__dbg_line(line, out); }
+static inline void rc_DebugLine(int Line, rc_LineInfo *Out) { rc__DbgLine(Line, Out); }
 
 /* Writes the indexes of sprites dropped on at least one line, ascending, and
  * returns how many. out must hold RC_MAX_SPRITES ints. */
-static inline int rc_debug_dropped(int out[RC_MAX_SPRITES]) { return rc__dbg_dropped(out); }
+static inline int rc_DebugDropped(int Out[RC_MAX_SPRITES]) { return rc__DbgDropped(Out); }
 
 /* Number of scanlines on which this sprite was dropped. */
-static inline int rc_debug_sprite_dropped_lines(int sprite) { return rc__dbg_sprite_dropped_lines(sprite); }
+static inline int rc_DebugSpriteDroppedLines(int Sprite) { return rc__DbgSpriteDroppedLines(Sprite); }
 
 /* Fills out with what a channel is playing. */
-static inline void rc_debug_channel(int channel, rc_channel_info *out) { rc__dbg_channel(channel, out); }
+static inline void rc_DebugChannel(int Channel, rc_ChannelInfo *Out) { rc__DbgChannel(Channel, Out); }
 
 /* Fills out with this frame's input state. */
-static inline void rc_debug_input(rc_input_info *out) { rc__dbg_input(out); }
+static inline void rc_DebugInput(rc_InputInfo *Out) { rc__DbgInput(Out); }
 
 /* Returns the 15-bit color of a composed pixel, or 0 if off screen. */
-static inline rc_color rc_debug_pixel(int x, int y) { return rc__dbg_pixel(x, y); }
+static inline rc_Color rc_DebugPixel(int x, int y) { return rc__DbgPixel(x, y); }
 
 /* Returns the last frame's audio: RC_AUDIO_FRAME_SAMPLES stereo pairs (1,470
  * int16_t values, left first). Valid until the next frame. */
-static inline const int16_t *rc_debug_audio(void) { return rc__dbg_audio(); }
+static inline const int16_t *rc_DebugAudio(void) { return rc__DbgAudio(); }
 
 /* Shows or hides the on-screen debug panel. It starts shown. */
-static inline void rc_debug_overlay(bool show) { rc__dbg_overlay(show); }
+static inline void rc_DebugOverlay(bool Show) { rc__DbgOverlay(Show); }
 
 /* Prints usage, dropped sprites, channels and inputs to the console. */
-static inline void rc_debug_print(void) { rc__dbg_print(); }
+static inline void rc_DebugPrint(void) { rc__DbgPrint(); }
 
 /* --- Checked versions of the SDK functions -------------------------------- */
 
-#define RC__WARN_IF(cond, ...) \
-    do { if (cond) rc__dbg_warn(file, line, __VA_ARGS__); } while (0)
-#define RC__RANGE(name, v, lo, hi) \
-    RC__WARN_IF((v) < (lo) || (v) > (hi), "%s %d is outside %d..%d", name, (int)(v), (int)(lo), (int)(hi))
+#define RC__WARN_IF(Cond, ...) \
+    do { if (Cond) rc__DbgWarn(File, Line, __VA_ARGS__); } while (0)
+#define RC__RANGE(Name, v, Lo, Hi) \
+    RC__WARN_IF((v) < (Lo) || (v) > (Hi), "%s %d is outside %d..%d", Name, (int)(v), (int)(Lo), (int)(Hi))
 #define RC__BANK(b) \
-    RC__WARN_IF((b) < 0 || (b) >= (rc_bank_count)(), "bank %d doesn't exist (%d banks set up)", (b), (rc_bank_count)())
+    RC__WARN_IF((b) < 0 || (b) >= (rc_BankCount)(), "bank %d doesn't exist (%d banks set up)", (b), (rc_BankCount)())
 
 /* What one build has and the other does not (section 13). */
 #ifdef RC_DMG
-#define RC__DMG_ONLY(name)      ((void)0)
-#define RC__DMG_NO_COLOR(name) \
-    RC__WARN_IF(1, "%s does nothing in a DMG build; set shades instead", name)
+#define RC__DMG_ONLY(Name)      ((void)0)
+#define RC__DMG_NO_COLOR(Name) \
+    RC__WARN_IF(1, "%s does nothing in a DMG build; set shades instead", Name)
 #define RC__DMG_ATTR(a) \
     RC__WARN_IF((a) != 0, "map attribute 0x%02X is ignored in a DMG build", (unsigned)(a))
 #define RC__DMG_SPRITE_ATTR(a) \
     RC__WARN_IF((a) & 0x0E, "sprite attribute bits 0x%02X don't exist in a DMG build", (unsigned)((a) & 0x0E))
 #define RC__DMG_MAP_ATTRS(m) do { \
-        int rc__i, rc__n = (m)->width * (m)->height, rc__any = 0; \
-        if ((m)->entries) for (rc__i = 0; rc__i < rc__n; rc__i++) \
-            if ((m)->entries[rc__i].attr) { rc__any = 1; break; } \
-        RC__WARN_IF(rc__any, "map data carries attributes, which a DMG build ignores"); \
+        int rc__I, rc__N = (m)->Width * (m)->Height, rc__Any = 0; \
+        if ((m)->Entries) for (rc__I = 0; rc__I < rc__N; rc__I++) \
+            if ((m)->Entries[rc__I].Attr) { rc__Any = 1; break; } \
+        RC__WARN_IF(rc__Any, "map data carries attributes, which a DMG build ignores"); \
     } while (0)
 #else
-#define RC__DMG_ONLY(name) \
-    RC__WARN_IF(1, "%s does nothing outside a DMG build", name)
-#define RC__DMG_NO_COLOR(name)  ((void)0)
+#define RC__DMG_ONLY(Name) \
+    RC__WARN_IF(1, "%s does nothing outside a DMG build", Name)
+#define RC__DMG_NO_COLOR(Name)  ((void)0)
 #define RC__DMG_ATTR(a)         ((void)0)
 #define RC__DMG_SPRITE_ATTR(a)  ((void)0)
 #define RC__DMG_MAP_ATTRS(m)    ((void)0)
 #endif
 
-static inline void rc__d_colors(const char *file, int line, const rc_color *c, int n) {
+static inline void rc__CheckColors(const char *File, int Line, const rc_Color *c, int n) {
     int i;
     RC__WARN_IF(!c, "palette colors are NULL");
     if (c) for (i = 0; i < n; i++) RC__WARN_IF(c[i] > 0x7FFF, "color 0x%04X uses bit 15, which is ignored", c[i]);
 }
-static inline void rc__d_bg_palette(const char *file, int line, int p, const rc_color *c) {
-    RC__DMG_NO_COLOR("rc_bg_palette");
+static inline void rc__CheckBgPalette(const char *File, int Line, int p, const rc_Color *c) {
+    RC__DMG_NO_COLOR("rc_BgPalette");
     RC__RANGE("background palette", p, 0, RC_BG_PALETTES - 1);
-    rc__d_colors(file, line, c, RC_BG_PALETTE_COLORS);
-    (rc_bg_palette)(p, c);
+    rc__CheckColors(File, Line, c, RC_BG_PALETTE_COLORS);
+    (rc_BgPalette)(p, c);
 }
-static inline void rc__d_sprite_palette(const char *file, int line, int p, const rc_color *c) {
-    RC__DMG_NO_COLOR("rc_sprite_palette");
+static inline void rc__CheckSpritePalette(const char *File, int Line, int p, const rc_Color *c) {
+    RC__DMG_NO_COLOR("rc_SpritePalette");
     RC__RANGE("sprite palette", p, 0, RC_SPRITE_PALETTES - 1);
-    rc__d_colors(file, line, c, RC_SPRITE_PALETTE_COLORS);
-    (rc_sprite_palette)(p, c);
+    rc__CheckColors(File, Line, c, RC_SPRITE_PALETTE_COLORS);
+    (rc_SpritePalette)(p, c);
 }
-static inline void rc__d_palette_load(const char *file, int line, const rc_palette_data *d) {
-    RC__DMG_NO_COLOR("rc_palette_load");
+static inline void rc__CheckPaletteLoad(const char *File, int Line, const rc_PaletteData *d) {
+    RC__DMG_NO_COLOR("rc_PaletteLoad");
     RC__WARN_IF(!d, "palette data is NULL");
     if (d) {
-        RC__RANGE("background palette count", d->bg_count, 0, RC_BG_PALETTES);
-        RC__RANGE("sprite palette count", d->sprite_count, 0, RC_SPRITE_PALETTES);
-        RC__WARN_IF(d->bg_count && !d->bg, "background colors are NULL");
-        RC__WARN_IF(d->sprite_count && !d->sprite, "sprite colors are NULL");
+        RC__RANGE("background palette count", d->BgCount, 0, RC_BG_PALETTES);
+        RC__RANGE("sprite palette count", d->SpriteCount, 0, RC_SPRITE_PALETTES);
+        RC__WARN_IF(d->BgCount && !d->Bg, "background colors are NULL");
+        RC__WARN_IF(d->SpriteCount && !d->Sprite, "sprite colors are NULL");
     }
-    (rc_palette_load)(d);
+    (rc_PaletteLoad)(d);
 }
-static inline int rc__d_banks_setup(const char *file, int line, const int *sizes, int count) {
-    int i, total = 0;
-    RC__WARN_IF(!sizes && count > 0, "bank sizes are NULL");
-    RC__RANGE("bank count", count, 0, RC_MAX_BANKS);
-    if (sizes) for (i = 0; i < count && i < RC_MAX_BANKS; i++) {
-        RC__WARN_IF(sizes[i] < 0, "bank %d has negative size %d", i, sizes[i]);
-        if (sizes[i] > 0) total += sizes[i] > RC_MAX_TILES ? RC_MAX_TILES + 1 : sizes[i];
+static inline int rc__CheckBanksSetup(const char *File, int Line, const int *Sizes, int Count) {
+    int i, Total = 0;
+    RC__WARN_IF(!Sizes && Count > 0, "bank sizes are NULL");
+    RC__RANGE("bank count", Count, 0, RC_MAX_BANKS);
+    if (Sizes) for (i = 0; i < Count && i < RC_MAX_BANKS; i++) {
+        RC__WARN_IF(Sizes[i] < 0, "bank %d has negative size %d", i, Sizes[i]);
+        if (Sizes[i] > 0) Total += Sizes[i] > RC_MAX_TILES ? RC_MAX_TILES + 1 : Sizes[i];
     }
-    RC__WARN_IF(total > RC_MAX_TILES, "banks request more than %d tiles; later banks are cut", RC_MAX_TILES);
-    return (rc_banks_setup)(sizes, count);
+    RC__WARN_IF(Total > RC_MAX_TILES, "banks request more than %d tiles; later banks are cut", RC_MAX_TILES);
+    return (rc_BanksSetup)(Sizes, Count);
 }
-static inline void rc__d_bank_load(const char *file, int line, int bank, int first, const uint8_t *tiles, int count) {
-    int size = (rc_bank_size)(bank);
-    RC__BANK(bank);
-    RC__WARN_IF(!tiles, "tile data is NULL");
-    RC__WARN_IF(count < 0, "tile count %d is negative", count);
-    RC__WARN_IF(first < 0 || first >= size, "first tile %d is outside bank %d (size %d)", first, bank, size);
-    RC__WARN_IF(first >= 0 && first < size && count > size - first,
-                "%d tiles at %d overflow bank %d (size %d); extra tiles are not copied", count, first, bank, size);
-    (rc_bank_load)(bank, first, tiles, count);
+static inline void rc__CheckBankLoad(const char *File, int Line, int Bank, int First, const uint8_t *Tiles, int Count) {
+    int Size = (rc_BankSize)(Bank);
+    RC__BANK(Bank);
+    RC__WARN_IF(!Tiles, "tile data is NULL");
+    RC__WARN_IF(Count < 0, "tile count %d is negative", Count);
+    RC__WARN_IF(First < 0 || First >= Size, "first tile %d is outside bank %d (size %d)", First, Bank, Size);
+    RC__WARN_IF(First >= 0 && First < Size && Count > Size - First,
+                "%d tiles at %d overflow bank %d (size %d); extra tiles are not copied", Count, First, Bank, Size);
+    (rc_BankLoad)(Bank, First, Tiles, Count);
 }
-static inline void rc__d_bank_clear(const char *file, int line, int bank) {
-    RC__BANK(bank);
-    (rc_bank_clear)(bank);
+static inline void rc__CheckBankClear(const char *File, int Line, int Bank) {
+    RC__BANK(Bank);
+    (rc_BankClear)(Bank);
 }
-static inline void rc__d_bind(const char *file, int line, int slot, int bank, int first) {
-    RC__RANGE("slot", slot, 0, RC_BIND_SLOTS - 1);
-    if (bank != RC_NO_BANK) {
-        int size = (rc_bank_size)(bank);
-        RC__BANK(bank);
-        RC__WARN_IF(first < 0 || first >= size, "first tile %d is outside bank %d (size %d); slot is unbound", first, bank, size);
+static inline void rc__CheckBind(const char *File, int Line, int Slot, int Bank, int First) {
+    RC__RANGE("slot", Slot, 0, RC_BIND_SLOTS - 1);
+    if (Bank != RC_NO_BANK) {
+        int Size = (rc_BankSize)(Bank);
+        RC__BANK(Bank);
+        RC__WARN_IF(First < 0 || First >= Size, "first tile %d is outside bank %d (size %d); slot is unbound", First, Bank, Size);
     }
 }
-static inline void rc__d_bg_bind(const char *file, int line, int slot, int bank, int first) {
-    rc__d_bind(file, line, slot, bank, first);
-    (rc_bg_bind)(slot, bank, first);
+static inline void rc__CheckBgBind(const char *File, int Line, int Slot, int Bank, int First) {
+    rc__CheckBind(File, Line, Slot, Bank, First);
+    (rc_BgBind)(Slot, Bank, First);
 }
-static inline void rc__d_sprite_bind(const char *file, int line, int slot, int bank, int first) {
-    rc__d_bind(file, line, slot, bank, first);
-    (rc_sprite_bind)(slot, bank, first);
+static inline void rc__CheckSpriteBind(const char *File, int Line, int Slot, int Bank, int First) {
+    rc__CheckBind(File, Line, Slot, Bank, First);
+    (rc_SpriteBind)(Slot, Bank, First);
 }
-static inline void rc__d_map_set(const char *file, int line, int layer, int x, int y, rc_map_entry e) {
-    RC__DMG_ATTR(e.attr);
-    RC__RANGE("layer", layer, 0, 1);
+static inline void rc__CheckMapSet(const char *File, int Line, int Layer, int x, int y, rc_MapEntry e) {
+    RC__DMG_ATTR(e.Attr);
+    RC__RANGE("layer", Layer, 0, 1);
     RC__RANGE("map x", x, 0, RC_MAP_SIZE - 1);
     RC__RANGE("map y", y, 0, RC_MAP_SIZE - 1);
-    (rc_map_set)(layer, x, y, e);
+    (rc_MapSet)(Layer, x, y, e);
 }
-static inline rc_map_entry rc__d_map_get(const char *file, int line, int layer, int x, int y) {
-    RC__RANGE("layer", layer, 0, 1);
+static inline rc_MapEntry rc__CheckMapGet(const char *File, int Line, int Layer, int x, int y) {
+    RC__RANGE("layer", Layer, 0, 1);
     RC__RANGE("map x", x, 0, RC_MAP_SIZE - 1);
     RC__RANGE("map y", y, 0, RC_MAP_SIZE - 1);
-    return (rc_map_get)(layer, x, y);
+    return (rc_MapGet)(Layer, x, y);
 }
-static inline void rc__d_map_fill(const char *file, int line, int layer, rc_map_entry e) {
-    RC__DMG_ATTR(e.attr);
-    RC__RANGE("layer", layer, 0, 1);
-    (rc_map_fill)(layer, e);
+static inline void rc__CheckMapFill(const char *File, int Line, int Layer, rc_MapEntry e) {
+    RC__DMG_ATTR(e.Attr);
+    RC__RANGE("layer", Layer, 0, 1);
+    (rc_MapFill)(Layer, e);
 }
-static inline void rc__d_map_load(const char *file, int line, int layer, int x, int y, const rc_map_data *m) {
-    RC__RANGE("layer", layer, 0, 1);
-    RC__WARN_IF(!m || !m->entries, "map data is NULL");
+static inline void rc__CheckMapLoad(const char *File, int Line, int Layer, int x, int y, const rc_MapData *m) {
+    RC__RANGE("layer", Layer, 0, 1);
+    RC__WARN_IF(!m || !m->Entries, "map data is NULL");
     if (m) {
-        RC__RANGE("map width", m->width, 1, RC_MAP_SIZE);
-        RC__RANGE("map height", m->height, 1, RC_MAP_SIZE);
+        RC__RANGE("map width", m->Width, 1, RC_MAP_SIZE);
+        RC__RANGE("map height", m->Height, 1, RC_MAP_SIZE);
         RC__DMG_MAP_ATTRS(m);
-        RC__WARN_IF(x < 0 || y < 0 || x + m->width > RC_MAP_SIZE || y + m->height > RC_MAP_SIZE,
-                    "%dx%d map at (%d,%d) doesn't fit; outside cells are not copied", m->width, m->height, x, y);
+        RC__WARN_IF(x < 0 || y < 0 || x + m->Width > RC_MAP_SIZE || y + m->Height > RC_MAP_SIZE,
+                    "%dx%d map at (%d,%d) doesn't fit; outside cells are not copied", m->Width, m->Height, x, y);
     }
-    (rc_map_load)(layer, x, y, m);
+    (rc_MapLoad)(Layer, x, y, m);
 }
-static inline void rc__d_window_position(const char *file, int line, int x, int y) {
+static inline void rc__CheckWindowPosition(const char *File, int Line, int x, int y) {
     RC__WARN_IF(x < -7, "window x %d is below -7 and counts as -7", x);
     RC__WARN_IF(y < 0, "window y %d is negative", y);
-    (rc_window_position)(x, y);
+    (rc_WindowPosition)(x, y);
 }
-static inline void rc__d_sprite_size(const char *file, int line, int s) {
+static inline void rc__CheckSpriteSize(const char *File, int Line, int s) {
     RC__RANGE("sprite size", s, RC_SPRITE_8X8, RC_SPRITE_8X16);
-    (rc_sprite_size)(s);
+    (rc_SpriteSize)(s);
 }
-static inline void rc__d_sprite_set(const char *file, int line, int i, int x, int y, uint8_t t, uint8_t a) {
+static inline void rc__CheckSpriteSet(const char *File, int Line, int i, int x, int y, uint8_t t, uint8_t a) {
     RC__DMG_SPRITE_ATTR(a);
     RC__RANGE("sprite", i, 0, RC_MAX_SPRITES - 1);
     RC__RANGE("sprite x", x, -32768, 32767);
     RC__RANGE("sprite y", y, -32768, 32767);
-    (rc_sprite_set)(i, x, y, t, a);
+    (rc_SpriteSet)(i, x, y, t, a);
 }
-static inline void rc__d_sprite_move(const char *file, int line, int i, int x, int y) {
+static inline void rc__CheckSpriteMove(const char *File, int Line, int i, int x, int y) {
     RC__RANGE("sprite", i, 0, RC_MAX_SPRITES - 1);
     RC__RANGE("sprite x", x, -32768, 32767);
     RC__RANGE("sprite y", y, -32768, 32767);
-    (rc_sprite_move)(i, x, y);
+    (rc_SpriteMove)(i, x, y);
 }
-static inline void rc__d_sprite_tile(const char *file, int line, int i, uint8_t t) {
+static inline void rc__CheckSpriteTile(const char *File, int Line, int i, uint8_t t) {
     RC__RANGE("sprite", i, 0, RC_MAX_SPRITES - 1);
-    (rc_sprite_tile)(i, t);
+    (rc_SpriteTile)(i, t);
 }
-static inline void rc__d_sprite_attr(const char *file, int line, int i, uint8_t a) {
+static inline void rc__CheckSpriteAttr(const char *File, int Line, int i, uint8_t a) {
     RC__DMG_SPRITE_ATTR(a);
     RC__RANGE("sprite", i, 0, RC_MAX_SPRITES - 1);
-    (rc_sprite_attr)(i, a);
+    (rc_SpriteAttr)(i, a);
 }
-static inline void rc__d_sprite_show(const char *file, int line, int i, bool s) {
+static inline void rc__CheckSpriteShow(const char *File, int Line, int i, bool s) {
     RC__RANGE("sprite", i, 0, RC_MAX_SPRITES - 1);
-    (rc_sprite_show)(i, s);
+    (rc_SpriteShow)(i, s);
 }
-static inline void rc__d_audio_play(const char *file, int line, int ch, const rc_voice *v) {
-    RC__RANGE("channel", ch, RC_CH1, RC_CH4);
+static inline void rc__CheckAudioPlay(const char *File, int Line, int Ch, const rc_Voice *v) {
+    RC__RANGE("channel", Ch, RC_CH1, RC_CH4);
     RC__WARN_IF(!v, "voice is NULL");
     if (v) {
-        int max_len = ch == RC_CH3 ? RC_WAVE_LENGTH_MAX : RC_PULSE_LENGTH_MAX;
-        RC__RANGE("length", v->length, 0, max_len);
-        if (ch != RC_CH4) RC__RANGE("period", v->period, 0, RC_PERIOD_MAX);
-        if (ch != RC_CH3) {
-            RC__RANGE("volume", v->volume, 0, RC_VOLUME_MAX);
-            RC__RANGE("envelope direction", v->env_dir, RC_ENV_DOWN, RC_ENV_UP);
-            RC__RANGE("envelope pace", v->env_pace, 0, RC_ENV_PACE_MAX);
+        int MaxLen = Ch == RC_CH3 ? RC_WAVE_LENGTH_MAX : RC_PULSE_LENGTH_MAX;
+        RC__RANGE("length", v->Length, 0, MaxLen);
+        if (Ch != RC_CH4) RC__RANGE("period", v->Period, 0, RC_PERIOD_MAX);
+        if (Ch != RC_CH3) {
+            RC__RANGE("volume", v->Volume, 0, RC_VOLUME_MAX);
+            RC__RANGE("envelope direction", v->EnvDir, RC_ENV_DOWN, RC_ENV_UP);
+            RC__RANGE("envelope pace", v->EnvPace, 0, RC_ENV_PACE_MAX);
         }
-        if (ch == RC_CH1 || ch == RC_CH2) RC__RANGE("duty", v->duty, RC_DUTY_12, RC_DUTY_75);
-        if (ch == RC_CH1) {
-            RC__RANGE("sweep pace", v->sweep_pace, 0, RC_SWEEP_PACE_MAX);
-            RC__RANGE("sweep direction", v->sweep_dir, RC_SWEEP_UP, RC_SWEEP_DOWN);
-            RC__RANGE("sweep shift", v->sweep_shift, 0, RC_SWEEP_SHIFT_MAX);
+        if (Ch == RC_CH1 || Ch == RC_CH2) RC__RANGE("duty", v->Duty, RC_DUTY_12, RC_DUTY_75);
+        if (Ch == RC_CH1) {
+            RC__RANGE("sweep pace", v->SweepPace, 0, RC_SWEEP_PACE_MAX);
+            RC__RANGE("sweep direction", v->SweepDir, RC_SWEEP_UP, RC_SWEEP_DOWN);
+            RC__RANGE("sweep shift", v->SweepShift, 0, RC_SWEEP_SHIFT_MAX);
         }
-        if (ch == RC_CH3) RC__RANGE("wave level", v->wave_level, RC_WAVE_MUTE, RC_WAVE_25);
-        if (ch == RC_CH4) {
-            RC__RANGE("noise width", v->noise_width, RC_NOISE_15BIT, RC_NOISE_7BIT);
-            RC__RANGE("noise shift", v->noise_shift, 0, RC_NOISE_SHIFT_MAX);
-            RC__RANGE("noise divisor", v->noise_divisor, 0, RC_NOISE_DIVISOR_MAX);
+        if (Ch == RC_CH3) RC__RANGE("wave level", v->WaveLevel, RC_WAVE_MUTE, RC_WAVE_25);
+        if (Ch == RC_CH4) {
+            RC__RANGE("noise width", v->NoiseWidth, RC_NOISE_15BIT, RC_NOISE_7BIT);
+            RC__RANGE("noise shift", v->NoiseShift, 0, RC_NOISE_SHIFT_MAX);
+            RC__RANGE("noise divisor", v->NoiseDivisor, 0, RC_NOISE_DIVISOR_MAX);
         }
     }
-    (rc_audio_play)(ch, v);
+    (rc_AudioPlay)(Ch, v);
 }
-static inline void rc__d_audio_stop(const char *file, int line, int ch) {
-    RC__RANGE("channel", ch, RC_CH1, RC_CH4);
-    (rc_audio_stop)(ch);
+static inline void rc__CheckAudioStop(const char *File, int Line, int Ch) {
+    RC__RANGE("channel", Ch, RC_CH1, RC_CH4);
+    (rc_AudioStop)(Ch);
 }
-static inline void rc__d_audio_period(const char *file, int line, int ch, int p) {
-    RC__RANGE("channel", ch, RC_CH1, RC_CH3);
+static inline void rc__CheckAudioPeriod(const char *File, int Line, int Ch, int p) {
+    RC__RANGE("channel", Ch, RC_CH1, RC_CH3);
     RC__RANGE("period", p, 0, RC_PERIOD_MAX);
-    (rc_audio_period)(ch, p);
+    (rc_AudioPeriod)(Ch, p);
 }
-static inline void rc__d_audio_pan(const char *file, int line, int ch, int p) {
-    RC__RANGE("channel", ch, RC_CH1, RC_CH4);
+static inline void rc__CheckAudioPan(const char *File, int Line, int Ch, int p) {
+    RC__RANGE("channel", Ch, RC_CH1, RC_CH4);
     RC__RANGE("pan", p, RC_PAN_OFF, RC_PAN_BOTH);
-    (rc_audio_pan)(ch, p);
+    (rc_AudioPan)(Ch, p);
 }
-static inline void rc__d_audio_master(const char *file, int line, int l, int r) {
+static inline void rc__CheckAudioMaster(const char *File, int Line, int l, int r) {
     RC__RANGE("left master volume", l, 0, RC_MASTER_MAX);
     RC__RANGE("right master volume", r, 0, RC_MASTER_MAX);
-    (rc_audio_master)(l, r);
+    (rc_AudioMaster)(l, r);
 }
-static inline void rc__d_audio_wave(const char *file, int line, const uint8_t *w) {
+static inline void rc__CheckAudioWave(const char *File, int Line, const uint8_t *w) {
     RC__WARN_IF(!w, "wave data is NULL");
-    (rc_audio_wave)(w);
+    (rc_AudioWave)(w);
 }
-static inline void rc__d_music_play(const char *file, int line, const rc_music *m) {
-    RC__WARN_IF(!m || (!m->events && m->event_count), "music data is NULL");
+static inline void rc__CheckMusicPlay(const char *File, int Line, const rc_Music *m) {
+    RC__WARN_IF(!m || (!m->Events && m->EventCount), "music data is NULL");
     if (m) {
         uint32_t i;
-        RC__WARN_IF(m->frame_count == 0, "music has no frames");
-        RC__WARN_IF(m->loop_frame != RC_MUSIC_NO_LOOP &&
-                    (m->loop_frame < 0 || (uint32_t)m->loop_frame >= m->frame_count),
-                    "music loop frame %d is outside the song", (int)m->loop_frame);
-        if (m->events) for (i = 1; i < m->event_count; i++)
-            RC__WARN_IF(m->events[i].frame < m->events[i - 1].frame, "music event %u is out of order", (unsigned)i);
+        RC__WARN_IF(m->FrameCount == 0, "music has no frames");
+        RC__WARN_IF(m->LoopFrame != RC_MUSIC_NO_LOOP &&
+                    (m->LoopFrame < 0 || (uint32_t)m->LoopFrame >= m->FrameCount),
+                    "music loop frame %d is outside the song", (int)m->LoopFrame);
+        if (m->Events) for (i = 1; i < m->EventCount; i++)
+            RC__WARN_IF(m->Events[i].Frame < m->Events[i - 1].Frame, "music event %u is out of order", (unsigned)i);
     }
-    (rc_music_play)(m);
+    (rc_MusicPlay)(m);
 }
-static inline void rc__d_buttons(const char *file, int line, int b) {
+static inline void rc__CheckButtons(const char *File, int Line, int b) {
     RC__WARN_IF(b < 0 || b > RC_BTN_ALL, "button mask 0x%X has bits outside the 8 inputs", (unsigned)b);
 }
-static inline bool rc__d_held(const char *file, int line, int b)     { rc__d_buttons(file, line, b); return (rc_held)(b); }
-static inline bool rc__d_pressed(const char *file, int line, int b)  { rc__d_buttons(file, line, b); return (rc_pressed)(b); }
-static inline bool rc__d_released(const char *file, int line, int b) { rc__d_buttons(file, line, b); return (rc_released)(b); }
-static inline void rc__d_input_feed(const char *file, int line, int b) { rc__d_buttons(file, line, b); (rc_input_feed)(b); }
-static inline int rc__d_random_below(const char *file, int line, int n) {
-    RC__WARN_IF(n < 1, "rc_random_below(%d) has nothing to choose from; it returns 0", n);
-    return (rc_random_below)(n);
+static inline bool rc__CheckHeld(const char *File, int Line, int b)  { rc__CheckButtons(File, Line, b); return (rc_Held)(b); }
+static inline bool rc__CheckPressed(const char *File, int Line, int b) { rc__CheckButtons(File, Line, b); return (rc_Pressed)(b); }
+static inline bool rc__CheckReleased(const char *File, int Line, int b) { rc__CheckButtons(File, Line, b); return (rc_Released)(b); }
+static inline void rc__CheckInputFeed(const char *File, int Line, int b) { rc__CheckButtons(File, Line, b); (rc_InputFeed)(b); }
+static inline int rc__CheckRandomBelow(const char *File, int Line, int n) {
+    RC__WARN_IF(n < 1, "rc_RandomBelow(%d) has nothing to choose from; it returns 0", n);
+    return (rc_RandomBelow)(n);
 }
-static inline int rc__d_random_range(const char *file, int line, int lo, int hi) {
-    RC__WARN_IF(hi < lo, "random range %d..%d is empty; it returns %d", lo, hi, lo);
-    return (rc_random_range)(lo, hi);
+static inline int rc__CheckRandomRange(const char *File, int Line, int Lo, int Hi) {
+    RC__WARN_IF(Hi < Lo, "random range %d..%d is empty; it returns %d", Lo, Hi, Lo);
+    return (rc_RandomRange)(Lo, Hi);
 }
-static inline void rc__d_shade(const char *file, int line, int s) {
+static inline void rc__CheckShade(const char *File, int Line, int s) {
     RC__RANGE("shade", s, 0, RC_DMG_SHADES - 1);
 }
-static inline void rc__d_dmg_bg_shades(const char *file, int line, int s0, int s1, int s2, int s3) {
-    RC__DMG_ONLY("rc_dmg_bg_shades");
-    rc__d_shade(file, line, s0); rc__d_shade(file, line, s1);
-    rc__d_shade(file, line, s2); rc__d_shade(file, line, s3);
-    (rc_dmg_bg_shades)(s0, s1, s2, s3);
+static inline void rc__CheckDmgBgShades(const char *File, int Line, int S0, int S1, int S2, int S3) {
+    RC__DMG_ONLY("rc_DmgBgShades");
+    rc__CheckShade(File, Line, S0); rc__CheckShade(File, Line, S1);
+    rc__CheckShade(File, Line, S2); rc__CheckShade(File, Line, S3);
+    (rc_DmgBgShades)(S0, S1, S2, S3);
 }
-static inline void rc__d_dmg_sprite_shades(const char *file, int line, int p, int s1, int s2, int s3) {
-    RC__DMG_ONLY("rc_dmg_sprite_shades");
+static inline void rc__CheckDmgSpriteShades(const char *File, int Line, int p, int S1, int S2, int S3) {
+    RC__DMG_ONLY("rc_DmgSpriteShades");
     RC__RANGE("sprite palette", p, 0, RC_SPRITE_PALETTES - 1);
-    rc__d_shade(file, line, s1); rc__d_shade(file, line, s2); rc__d_shade(file, line, s3);
-    (rc_dmg_sprite_shades)(p, s1, s2, s3);
+    rc__CheckShade(File, Line, S1); rc__CheckShade(File, Line, S2); rc__CheckShade(File, Line, S3);
+    (rc_DmgSpriteShades)(p, S1, S2, S3);
 }
-static inline void rc__d_dmg_bg_colors(const char *file, int line, const rc_color *ramp) {
-    RC__DMG_ONLY("rc_dmg_bg_colors");
-    RC__WARN_IF(!ramp, "rc_dmg_bg_colors: no ramp (NULL), so the colors are unchanged");
-    (rc_dmg_bg_colors)(ramp);
+static inline void rc__CheckDmgBgColors(const char *File, int Line, const rc_Color *Ramp) {
+    RC__DMG_ONLY("rc_DmgBgColors");
+    RC__WARN_IF(!Ramp, "rc_DmgBgColors: no ramp (NULL), so the colors are unchanged");
+    (rc_DmgBgColors)(Ramp);
 }
-static inline void rc__d_dmg_sprite_colors(const char *file, int line, int p, const rc_color *ramp) {
-    RC__DMG_ONLY("rc_dmg_sprite_colors");
+static inline void rc__CheckDmgSpriteColors(const char *File, int Line, int p, const rc_Color *Ramp) {
+    RC__DMG_ONLY("rc_DmgSpriteColors");
     RC__RANGE("sprite palette", p, 0, RC_SPRITE_PALETTES - 1);
-    RC__WARN_IF(!ramp, "rc_dmg_sprite_colors: no ramp (NULL), so the colors are unchanged");
-    (rc_dmg_sprite_colors)(p, ramp);
+    RC__WARN_IF(!Ramp, "rc_DmgSpriteColors: no ramp (NULL), so the colors are unchanged");
+    (rc_DmgSpriteColors)(p, Ramp);
 }
-static inline void rc__d_init(const char *title)  { rc__init_mode(title); rc__dbg_enable(); }
-static inline void rc__d_init_headless(void)      { rc__init_mode_headless(); rc__dbg_enable(); }
-static inline void rc__d_reset(void)              { (rc_reset)(); rc__dbg_enable(); }
+static inline void rc__CheckInit(const char *Title) { rc__InitMode(Title); rc__DbgEnable(); }
+static inline void rc__CheckInitHeadless(void)    { rc__InitModeHeadless(); rc__DbgEnable(); }
+static inline void rc__CheckReset(void)           { (rc_Reset)(); rc__DbgEnable(); }
 
 /* These are variadic so that compound literals with commas pass through. */
-#define rc_init(...)            rc__d_init(__VA_ARGS__)
-#define rc_init_headless()      rc__d_init_headless()
-#define rc_reset()              rc__d_reset()
-#define rc_bg_palette(...)      rc__d_bg_palette(__FILE__, __LINE__, __VA_ARGS__)
-#define rc_sprite_palette(...)  rc__d_sprite_palette(__FILE__, __LINE__, __VA_ARGS__)
-#define rc_palette_load(...)    rc__d_palette_load(__FILE__, __LINE__, __VA_ARGS__)
-#define rc_banks_setup(...)     rc__d_banks_setup(__FILE__, __LINE__, __VA_ARGS__)
-#define rc_bank_load(...)       rc__d_bank_load(__FILE__, __LINE__, __VA_ARGS__)
-#define rc_bank_clear(...)      rc__d_bank_clear(__FILE__, __LINE__, __VA_ARGS__)
-#define rc_bg_bind(...)         rc__d_bg_bind(__FILE__, __LINE__, __VA_ARGS__)
-#define rc_sprite_bind(...)     rc__d_sprite_bind(__FILE__, __LINE__, __VA_ARGS__)
-#define rc_map_set(...)         rc__d_map_set(__FILE__, __LINE__, __VA_ARGS__)
-#define rc_map_get(...)         rc__d_map_get(__FILE__, __LINE__, __VA_ARGS__)
-#define rc_map_fill(...)        rc__d_map_fill(__FILE__, __LINE__, __VA_ARGS__)
-#define rc_map_load(...)        rc__d_map_load(__FILE__, __LINE__, __VA_ARGS__)
-#define rc_window_position(...) rc__d_window_position(__FILE__, __LINE__, __VA_ARGS__)
-#define rc_sprite_size(...)     rc__d_sprite_size(__FILE__, __LINE__, __VA_ARGS__)
-#define rc_sprite_set(...)      rc__d_sprite_set(__FILE__, __LINE__, __VA_ARGS__)
-#define rc_sprite_move(...)     rc__d_sprite_move(__FILE__, __LINE__, __VA_ARGS__)
-#define rc_sprite_tile(...)     rc__d_sprite_tile(__FILE__, __LINE__, __VA_ARGS__)
-#define rc_sprite_attr(...)     rc__d_sprite_attr(__FILE__, __LINE__, __VA_ARGS__)
-#define rc_sprite_show(...)     rc__d_sprite_show(__FILE__, __LINE__, __VA_ARGS__)
-#define rc_audio_play(...)      rc__d_audio_play(__FILE__, __LINE__, __VA_ARGS__)
-#define rc_audio_stop(...)      rc__d_audio_stop(__FILE__, __LINE__, __VA_ARGS__)
-#define rc_audio_period(...)    rc__d_audio_period(__FILE__, __LINE__, __VA_ARGS__)
-#define rc_audio_pan(...)       rc__d_audio_pan(__FILE__, __LINE__, __VA_ARGS__)
-#define rc_audio_master(...)    rc__d_audio_master(__FILE__, __LINE__, __VA_ARGS__)
-#define rc_audio_wave(...)      rc__d_audio_wave(__FILE__, __LINE__, __VA_ARGS__)
-#define rc_music_play(...)      rc__d_music_play(__FILE__, __LINE__, __VA_ARGS__)
-#define rc_held(...)            rc__d_held(__FILE__, __LINE__, __VA_ARGS__)
-#define rc_pressed(...)         rc__d_pressed(__FILE__, __LINE__, __VA_ARGS__)
-#define rc_released(...)        rc__d_released(__FILE__, __LINE__, __VA_ARGS__)
-#define rc_input_feed(...)      rc__d_input_feed(__FILE__, __LINE__, __VA_ARGS__)
-#define rc_random_below(...)    rc__d_random_below(__FILE__, __LINE__, __VA_ARGS__)
-#define rc_random_range(...)    rc__d_random_range(__FILE__, __LINE__, __VA_ARGS__)
-#define rc_dmg_bg_shades(...)     rc__d_dmg_bg_shades(__FILE__, __LINE__, __VA_ARGS__)
-#define rc_dmg_sprite_shades(...) rc__d_dmg_sprite_shades(__FILE__, __LINE__, __VA_ARGS__)
-#define rc_dmg_bg_colors(...)     rc__d_dmg_bg_colors(__FILE__, __LINE__, __VA_ARGS__)
-#define rc_dmg_sprite_colors(...) rc__d_dmg_sprite_colors(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_Init(...)            rc__CheckInit(__VA_ARGS__)
+#define rc_InitHeadless()       rc__CheckInitHeadless()
+#define rc_Reset()              rc__CheckReset()
+#define rc_BgPalette(...)       rc__CheckBgPalette(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_SpritePalette(...)   rc__CheckSpritePalette(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_PaletteLoad(...)     rc__CheckPaletteLoad(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_BanksSetup(...)      rc__CheckBanksSetup(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_BankLoad(...)        rc__CheckBankLoad(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_BankClear(...)       rc__CheckBankClear(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_BgBind(...)          rc__CheckBgBind(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_SpriteBind(...)      rc__CheckSpriteBind(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_MapSet(...)          rc__CheckMapSet(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_MapGet(...)          rc__CheckMapGet(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_MapFill(...)         rc__CheckMapFill(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_MapLoad(...)         rc__CheckMapLoad(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_WindowPosition(...)  rc__CheckWindowPosition(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_SpriteSize(...)      rc__CheckSpriteSize(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_SpriteSet(...)       rc__CheckSpriteSet(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_SpriteMove(...)      rc__CheckSpriteMove(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_SpriteTile(...)      rc__CheckSpriteTile(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_SpriteAttr(...)      rc__CheckSpriteAttr(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_SpriteShow(...)      rc__CheckSpriteShow(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_AudioPlay(...)       rc__CheckAudioPlay(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_AudioStop(...)       rc__CheckAudioStop(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_AudioPeriod(...)     rc__CheckAudioPeriod(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_AudioPan(...)        rc__CheckAudioPan(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_AudioMaster(...)     rc__CheckAudioMaster(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_AudioWave(...)       rc__CheckAudioWave(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_MusicPlay(...)       rc__CheckMusicPlay(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_Held(...)            rc__CheckHeld(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_Pressed(...)         rc__CheckPressed(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_Released(...)        rc__CheckReleased(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_InputFeed(...)       rc__CheckInputFeed(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_RandomBelow(...)     rc__CheckRandomBelow(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_RandomRange(...)     rc__CheckRandomRange(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_DmgBgShades(...)     rc__CheckDmgBgShades(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_DmgSpriteShades(...) rc__CheckDmgSpriteShades(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_DmgBgColors(...)     rc__CheckDmgBgColors(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_DmgSpriteColors(...) rc__CheckDmgSpriteColors(__FILE__, __LINE__, __VA_ARGS__)
 
 #else /* !RC_DEBUG: the debug API compiles to nothing and reports zeros. */
 
-static inline void rc_debug_usage(rc_usage *out) { if (out) { rc_usage z = {0}; *out = z; } }
-static inline void rc_debug_line(int line, rc_line_info *out) { (void)line; if (out) { rc_line_info z = {0}; *out = z; } }
-static inline int  rc_debug_dropped(int out[RC_MAX_SPRITES]) { (void)out; return 0; }
-static inline int  rc_debug_sprite_dropped_lines(int sprite) { (void)sprite; return 0; }
-static inline void rc_debug_channel(int channel, rc_channel_info *out) { (void)channel; if (out) { rc_channel_info z = {0}; *out = z; } }
-static inline void rc_debug_input(rc_input_info *out) { if (out) { rc_input_info z = {0}; *out = z; } }
-static inline rc_color rc_debug_pixel(int x, int y) { (void)x; (void)y; return 0; }
-static inline const int16_t *rc_debug_audio(void) { return NULL; }
-static inline void rc_debug_overlay(bool show) { (void)show; }
-static inline void rc_debug_print(void) { }
+static inline void rc_DebugUsage(rc_Usage *Out) { if (Out) { rc_Usage z = {0}; *Out = z; } }
+static inline void rc_DebugLine(int Line, rc_LineInfo *Out) { (void)Line; if (Out) { rc_LineInfo z = {0}; *Out = z; } }
+static inline int  rc_DebugDropped(int Out[RC_MAX_SPRITES]) { (void)Out; return 0; }
+static inline int  rc_DebugSpriteDroppedLines(int Sprite) { (void)Sprite; return 0; }
+static inline void rc_DebugChannel(int Channel, rc_ChannelInfo *Out) { (void)Channel; if (Out) { rc_ChannelInfo z = {0}; *Out = z; } }
+static inline void rc_DebugInput(rc_InputInfo *Out) { if (Out) { rc_InputInfo z = {0}; *Out = z; } }
+static inline rc_Color rc_DebugPixel(int x, int y) { (void)x; (void)y; return 0; }
+static inline const int16_t *rc_DebugAudio(void) { return NULL; }
+static inline void rc_DebugOverlay(bool Show) { (void)Show; }
+static inline void rc_DebugPrint(void) { }
 
 #endif /* RC_DEBUG */
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif /* RC_DEV_H */

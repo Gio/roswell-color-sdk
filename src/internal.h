@@ -11,47 +11,47 @@
 
 /* What this program may reach, which DMG mode narrows (rc_dev.h section 13). */
 typedef struct {
-    int tiles, banks, bind_slots;
-    int bg_tiles, sprite_tiles;
-    int bg_palettes, sprite_palettes;
-    int screen_colors;
-} rc__limits;
+    int Tiles, Banks, BindSlots;
+    int BgTiles, SpriteTiles;
+    int BgPalettes, SpritePalettes;
+    int ScreenColors;
+} rc__Limits;
 
 /* Display (display.c) */
-void rc__display_reset(void);
-void rc__display_compose(void);
-const uint8_t *rc__display_rgba(void);    /* 160*144*4 bytes, R G B A */
-void rc__display_limits(rc__limits *out);
-void rc__display_bg_colors(int palette, const rc_color *colors);
-void rc__display_sprite_colors(int palette, const rc_color *colors);
+void rc__DisplayReset(void);
+void rc__DisplayCompose(void);
+const uint8_t *rc__DisplayRgba(void);     /* 160*144*4 bytes, R G B A */
+void rc__DisplayLimits(rc__Limits *Out);
+void rc__DisplayBgColors(int Palette, const rc_Color *Colors);
+void rc__DisplaySpriteColors(int Palette, const rc_Color *Colors);
 
 /* DMG mode (dmg.c) */
-void rc__dmg_mode_set(void);
-void rc__dmg_reset(void);
-void rc__dmg_apply(void);    /* resolves the shade selectors into the palettes */
+void rc__DmgModeSet(void);
+void rc__DmgReset(void);
+void rc__DmgApply(void);     /* resolves the shade selectors into the palettes */
 
 /* Audio (audio.c) */
-void rc__audio_reset(void);
-void rc__audio_frame(int16_t out[RC_AUDIO_FRAME_SAMPLES * 2]);
+void rc__AudioReset(void);
+void rc__AudioFrame(int16_t Out[RC_AUDIO_FRAME_SAMPLES * 2]);
 
 /* Input (input.c) */
-void rc__input_reset(void);
-void rc__input_update(uint8_t physical);
+void rc__InputReset(void);
+void rc__InputUpdate(uint8_t Physical);
 
 /* Random numbers (rng.c) */
-void rc__rng_reset(void);
+void rc__RngReset(void);
 
 /* Core (core.c) */
-void rc__frame_begin(void);
-void rc__frame_end(void);
-void rc__run_game_frame(void);
-int  rc__debug_panel(char *out, int size);   /* returns 0 when the panel is off */
-uint32_t rc__warning_count(void);
+void rc__FrameBegin(void);
+void rc__FrameEnd(void);
+void rc__RunGameFrame(void);
+int  rc__DebugPanel(char *Out, int Size);    /* returns 0 when the panel is off */
+uint32_t rc__WarningCount(void);
 
 /* Platform (platform.c): the only file that uses raylib or the browser. */
-void    rc__platform_init(const char *title);
-void    rc__platform_run(void);
-uint8_t rc__platform_poll(void);
-void    rc__platform_audio(const int16_t *samples);
+void    rc__PlatformInit(const char *Title);
+void    rc__PlatformRun(void);
+uint8_t rc__PlatformPoll(void);
+void    rc__PlatformAudio(const int16_t *Samples);
 
-#endif
+#endif /* RC_INTERNAL_H */

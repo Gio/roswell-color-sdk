@@ -8,242 +8,242 @@
 
 #define WARN_SITES 256
 
-static bool        g_windowed, g_headless;
-static rc_frame_fn g_frame_fn;
-static void       *g_frame_user;
-static bool        g_in_frame;
-static uint32_t    g_frames;
-static int16_t     g_audio[RC_AUDIO_FRAME_SAMPLES * 2];
+static bool        Windowed, Headless;
+static rc_FrameFn  FrameFn;
+static void       *FrameUser;
+static bool        InFrame;
+static uint32_t    Frames;
+static int16_t     Audio[RC_AUDIO_FRAME_SAMPLES * 2];
 
-static bool        g_debug, g_overlay;
-static uint32_t    g_warnings;
-static struct { const char *file; int line; uint32_t hash; } g_sites[WARN_SITES];
-static int         g_site_count;
-static bool        g_sites_full;
-static uint64_t    g_last_dropped;
+static bool        Debug, Overlay;
+static uint32_t    Warnings;
+static struct { const char *File; int Line; uint32_t Hash; } Sites[WARN_SITES];
+static int         SiteCount;
+static bool        SitesFull;
+static uint64_t    LastDropped;
 
-void rc_reset(void)
+void rc_Reset(void)
 {
-    rc__dmg_reset();            /* before the display, which applies the shades */
-    rc__display_reset();
-    rc__audio_reset();
-    rc__input_reset();
-    rc__rng_reset();
-    memset(g_audio, 0, sizeof g_audio);
-    g_frames = 0;
-    g_debug = false;
-    g_overlay = false;
-    g_warnings = 0;
-    g_site_count = 0;
-    g_sites_full = false;
-    g_last_dropped = 0;
+    rc__DmgReset();             /* before the display, which applies the shades */
+    rc__DisplayReset();
+    rc__AudioReset();
+    rc__InputReset();
+    rc__RngReset();
+    memset(Audio, 0, sizeof Audio);
+    Frames = 0;
+    Debug = false;
+    Overlay = false;
+    Warnings = 0;
+    SiteCount = 0;
+    SitesFull = false;
+    LastDropped = 0;
 }
 
-void rc_init(const char *title)
+void rc_Init(const char *Title)
 {
-    if (!g_windowed && !g_headless) {
-        rc__platform_init(title ? title : "Roswell Color");
-        g_windowed = true;
+    if (!Windowed && !Headless) {
+        rc__PlatformInit(Title ? Title : "Roswell Color");
+        Windowed = true;
     }
-    rc_reset();
+    rc_Reset();
 }
 
-void rc_init_headless(void)
+void rc_InitHeadless(void)
 {
-    if (!g_windowed) g_headless = true;
-    rc_reset();
+    if (!Windowed) Headless = true;
+    rc_Reset();
 }
 
 /* The same two, for a game built with RC_DMG. The mode is set first so that the
  * reset inside starts the console with the scheme's shades, not black. */
-void rc_dmg_init(const char *title)
+void rc_DmgInit(const char *Title)
 {
-    rc__dmg_mode_set();
-    rc_init(title);
+    rc__DmgModeSet();
+    rc_Init(Title);
 }
 
-void rc_dmg_init_headless(void)
+void rc_DmgInitHeadless(void)
 {
-    rc__dmg_mode_set();
-    rc_init_headless();
+    rc__DmgModeSet();
+    rc_InitHeadless();
 }
 
-void rc__frame_begin(void)
+void rc__FrameBegin(void)
 {
-    rc__input_update((g_windowed && !g_headless) ? rc__platform_poll() : 0);
+    rc__InputUpdate((Windowed && !Headless) ? rc__PlatformPoll() : 0);
 }
 
-static void report_dropped(void)
+static void ReportDropped(void)
 {
-    int list[RC_MAX_SPRITES], n, i;
-    uint64_t now = 0;
+    int List[RC_MAX_SPRITES], n, i;
+    uint64_t Now = 0;
 
-    n = rc__dbg_dropped(list);
-    for (i = 0; i < n; i++) now |= (uint64_t)1 << list[i];
-    if (now == g_last_dropped) return;
-    g_last_dropped = now;
+    n = rc__DbgDropped(List);
+    for (i = 0; i < n; i++) Now |= (uint64_t)1 << List[i];
+    if (Now == LastDropped) return;
+    LastDropped = Now;
 
     if (n == 0) {
-        printf("[rc] frame %u: no sprites dropped\n", (unsigned)g_frames);
+        printf("[rc] frame %u: no sprites dropped\n", (unsigned)Frames);
         return;
     }
-    printf("[rc] frame %u: %d sprite(s) dropped by the 10-per-line limit:", (unsigned)g_frames, n);
+    printf("[rc] frame %u: %d sprite(s) dropped by the 10-per-line limit:", (unsigned)Frames, n);
     for (i = 0; i < n; i++)
-        printf(" %d (%d lines)", list[i], rc__dbg_sprite_dropped_lines(list[i]));
+        printf(" %d (%d lines)", List[i], rc__DbgSpriteDroppedLines(List[i]));
     printf("\n");
 }
 
-void rc__frame_end(void)
+void rc__FrameEnd(void)
 {
-    rc__display_compose();
-    rc__audio_frame(g_audio);
-    if (g_windowed) rc__platform_audio(g_audio);
-    g_frames++;
-    if (g_debug) report_dropped();
+    rc__DisplayCompose();
+    rc__AudioFrame(Audio);
+    if (Windowed) rc__PlatformAudio(Audio);
+    Frames++;
+    if (Debug) ReportDropped();
 }
 
-void rc__run_game_frame(void)
+void rc__RunGameFrame(void)
 {
-    rc__frame_begin();
-    g_in_frame = true;
-    g_frame_fn(g_frame_user);
-    g_in_frame = false;
-    rc__frame_end();
+    rc__FrameBegin();
+    InFrame = true;
+    FrameFn(FrameUser);
+    InFrame = false;
+    rc__FrameEnd();
 }
 
-void rc_run(rc_frame_fn frame, void *user)
+void rc_Run(rc_FrameFn Frame, void *User)
 {
-    if (!frame || !g_windowed || g_in_frame) return;
-    g_frame_fn = frame;
-    g_frame_user = user;
-    rc__platform_run();
+    if (!Frame || !Windowed || InFrame) return;
+    FrameFn = Frame;
+    FrameUser = User;
+    rc__PlatformRun();
 }
 
-void rc_step(void)
+void rc_Step(void)
 {
-    if (g_in_frame) return;
-    rc__frame_begin();
-    rc__frame_end();
+    if (InFrame) return;
+    rc__FrameBegin();
+    rc__FrameEnd();
 }
 
-uint32_t rc_frame_count(void) { return g_frames; }
+uint32_t rc_FrameCount(void) { return Frames; }
 
 /* --- Debug --------------------------------------------------------------- */
 
-void rc__dbg_enable(void)
+void rc__DbgEnable(void)
 {
-    g_debug = true;
-    g_overlay = g_windowed;
+    Debug = true;
+    Overlay = Windowed;
 }
 
-void rc__dbg_overlay(bool show) { g_overlay = show && g_windowed; }
+void rc__DbgOverlay(bool Show) { Overlay = Show && Windowed; }
 
-const int16_t *rc__dbg_audio(void) { return g_audio; }
+const int16_t *rc__DbgAudio(void) { return Audio; }
 
-void rc__dbg_warn(const char *file, int line, const char *fmt, ...)
+void rc__DbgWarn(const char *File, int Line, const char *Fmt, ...)
 {
-    char text[160];
-    va_list args;
-    uint32_t hash = 2166136261u;
+    char Text[160];
+    va_list Args;
+    uint32_t Hash = 2166136261u;
     const char *p;
     int i;
 
-    g_warnings++;
+    Warnings++;
 
-    va_start(args, fmt);
-    vsnprintf(text, sizeof text, fmt, args);
-    va_end(args);
-    for (p = text; *p; p++) hash = (hash ^ (uint8_t)*p) * 16777619u;
+    va_start(Args, Fmt);
+    vsnprintf(Text, sizeof Text, Fmt, Args);
+    va_end(Args);
+    for (p = Text; *p; p++) Hash = (Hash ^ (uint8_t)*p) * 16777619u;
 
-    for (i = 0; i < g_site_count; i++)
-        if (g_sites[i].line == line && g_sites[i].hash == hash && strcmp(g_sites[i].file, file) == 0) return;
+    for (i = 0; i < SiteCount; i++)
+        if (Sites[i].Line == Line && Sites[i].Hash == Hash && strcmp(Sites[i].File, File) == 0) return;
 
-    if (g_site_count == WARN_SITES) {
-        if (!g_sites_full) printf("[rc] too many different warnings; the rest are only counted\n");
-        g_sites_full = true;
+    if (SiteCount == WARN_SITES) {
+        if (!SitesFull) printf("[rc] too many different warnings; the rest are only counted\n");
+        SitesFull = true;
         return;
     }
-    g_sites[g_site_count].file = file;
-    g_sites[g_site_count].line = line;
-    g_sites[g_site_count].hash = hash;
-    g_site_count++;
+    Sites[SiteCount].File = File;
+    Sites[SiteCount].Line = Line;
+    Sites[SiteCount].Hash = Hash;
+    SiteCount++;
 
-    printf("[rc] %s:%d: %s\n", file, line, text);
+    printf("[rc] %s:%d: %s\n", File, Line, Text);
 }
 
 static const char *const CHANNEL_NAMES[RC_AUDIO_CHANNELS] = { "CH1 pulse+", "CH2 pulse ", "CH3 wave  ", "CH4 noise " };
 static const char *const PAN_NAMES[4] = { "off", "L", "R", "LR" };
 
-static int input_text(char *out, int size, uint8_t held)
+static int InputText(char *Out, int Size, uint8_t Held)
 {
-    return snprintf(out, (size_t)size, "%c%c%c%c %c%c%c %s",
-                    held & RC_BTN_UP ? 'U' : '-', held & RC_BTN_DOWN ? 'D' : '-',
-                    held & RC_BTN_LEFT ? 'L' : '-', held & RC_BTN_RIGHT ? 'R' : '-',
-                    held & RC_BTN_A ? 'A' : '-', held & RC_BTN_B ? 'B' : '-',
-                    held & RC_BTN_C ? 'C' : '-',
-                    held & RC_BTN_START ? "START" : "-----");
+    return snprintf(Out, (size_t)Size, "%c%c%c%c %c%c%c %s",
+                    Held & RC_BTN_UP ? 'U' : '-', Held & RC_BTN_DOWN ? 'D' : '-',
+                    Held & RC_BTN_LEFT ? 'L' : '-', Held & RC_BTN_RIGHT ? 'R' : '-',
+                    Held & RC_BTN_A ? 'A' : '-', Held & RC_BTN_B ? 'B' : '-',
+                    Held & RC_BTN_C ? 'C' : '-',
+                    Held & RC_BTN_START ? "START" : "-----");
 }
 
-/* Writes the report used by both the on-screen panel and rc_debug_print. */
-static int write_report(char *out, int size)
+/* Writes the report used by both the on-screen panel and rc_DebugPrint. */
+static int WriteReport(char *Out, int Size)
 {
-    rc_usage u;
-    rc_input_info in;
-    rc__limits lim;
-    char buttons[32];
-    int ch, n = 0;
+    rc_Usage u;
+    rc_InputInfo In;
+    rc__Limits Lim;
+    char Buttons[32];
+    int Ch, n = 0;
 
-    rc__dbg_usage(&u);
-    rc__dbg_input(&in);
-    rc__display_limits(&lim);
-    input_text(buttons, sizeof buttons, in.held);
+    rc__DbgUsage(&u);
+    rc__DbgInput(&In);
+    rc__DisplayLimits(&Lim);
+    InputText(Buttons, sizeof Buttons, In.Held);
 
-#define ADD(...) do { if (n < size) n += snprintf(out + n, (size_t)(size - n), __VA_ARGS__); } while (0)
-    ADD("frame %u%s\n", (unsigned)g_frames, rc_dmg() ? "  DMG" : "");
-    ADD("banks    %4d/%d\n", u.banks, lim.banks);
-    ADD("tiles    %4d/%d loaded, %d reserved\n", u.tiles_loaded, lim.tiles, u.tiles_reserved);
-    ADD("bg tiles %4d/%d\n", u.bg_tiles_bound, lim.bg_tiles);
-    ADD("spr tiles%4d/%d\n", u.sprite_tiles_bound, lim.sprite_tiles);
-    ADD("sprites  %4d/%d\n", u.sprites_visible, RC_MAX_SPRITES);
-    ADD("per line %4d/%d (line %d)\n", u.busiest_line_sprites, RC_MAX_SPRITES_PER_LINE, u.busiest_line);
-    ADD("dropped  %4d\n", u.sprites_dropped);
-    ADD("colors   %4d/%d\n", u.palette_colors_shown, lim.screen_colors);
-    ADD("warnings %4u\n", (unsigned)u.warnings);
-    for (ch = 0; ch < RC_AUDIO_CHANNELS; ch++) {
-        rc_channel_info c;
-        rc__dbg_channel(ch, &c);
-        if (c.active)
-            ADD("%s %6.0f Hz v%-2d %s\n", CHANNEL_NAMES[ch], (double)c.frequency_hz,
-                ch == RC_CH3 ? c.wave_level : c.volume, PAN_NAMES[c.pan]);
+#define ADD(...) do { if (n < Size) n += snprintf(Out + n, (size_t)(Size - n), __VA_ARGS__); } while (0)
+    ADD("frame %u%s\n", (unsigned)Frames, rc_Dmg() ? "  DMG" : "");
+    ADD("banks    %4d/%d\n", u.Banks, Lim.Banks);
+    ADD("tiles    %4d/%d loaded, %d reserved\n", u.TilesLoaded, Lim.Tiles, u.TilesReserved);
+    ADD("bg tiles %4d/%d\n", u.BgTilesBound, Lim.BgTiles);
+    ADD("spr tiles%4d/%d\n", u.SpriteTilesBound, Lim.SpriteTiles);
+    ADD("sprites  %4d/%d\n", u.SpritesVisible, RC_MAX_SPRITES);
+    ADD("per line %4d/%d (line %d)\n", u.BusiestLineSprites, RC_MAX_SPRITES_PER_LINE, u.BusiestLine);
+    ADD("dropped  %4d\n", u.SpritesDropped);
+    ADD("colors   %4d/%d\n", u.PaletteColorsShown, Lim.ScreenColors);
+    ADD("warnings %4u\n", (unsigned)u.Warnings);
+    for (Ch = 0; Ch < RC_AUDIO_CHANNELS; Ch++) {
+        rc_ChannelInfo c;
+        rc__DbgChannel(Ch, &c);
+        if (c.Active)
+            ADD("%s %6.0f Hz v%-2d %s\n", CHANNEL_NAMES[Ch], (double)c.FrequencyHz,
+                Ch == RC_CH3 ? c.WaveLevel : c.Volume, PAN_NAMES[c.Pan]);
         else
-            ADD("%s --\n", CHANNEL_NAMES[ch]);
+            ADD("%s --\n", CHANNEL_NAMES[Ch]);
     }
-    ADD("input %s\n", buttons);
+    ADD("input %s\n", Buttons);
 #undef ADD
     return n;
 }
 
-int rc__debug_panel(char *out, int size)
+int rc__DebugPanel(char *Out, int Size)
 {
-    if (!g_overlay) return 0;
-    write_report(out, size);
+    if (!Overlay) return 0;
+    WriteReport(Out, Size);
     return 1;
 }
 
-void rc__dbg_print(void)
+void rc__DbgPrint(void)
 {
-    char text[1024];
-    int list[RC_MAX_SPRITES], n, i;
+    char Text[1024];
+    int List[RC_MAX_SPRITES], n, i;
 
-    write_report(text, sizeof text);
-    fputs(text, stdout);
-    n = rc__dbg_dropped(list);
+    WriteReport(Text, sizeof Text);
+    fputs(Text, stdout);
+    n = rc__DbgDropped(List);
     if (n) {
         printf("dropped sprites:");
-        for (i = 0; i < n; i++) printf(" %d", list[i]);
+        for (i = 0; i < n; i++) printf(" %d", List[i]);
         printf("\n");
     }
     fflush(stdout);
 }
 
-uint32_t rc__warning_count(void) { return g_warnings; }
+uint32_t rc__WarningCount(void) { return Warnings; }
