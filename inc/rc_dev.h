@@ -21,7 +21,8 @@
  *   11. Asset data formats
  *   12. Random numbers
  *   13. DMG mode
- *   14. Debug
+ *   14. Saves
+ *   15. Debug
  *
  * ---------------------------------------------------------------------------
  * 1. QUICK START
@@ -80,7 +81,7 @@
  *   - A block that only partly fits (tiles into a bank, a map onto a layer)
  *     copies the part that fits.
  * With RC_DEBUG defined, each of these also prints a warning naming your source
- * file and line. See section 14.
+ * file and line. See section 15.
  *
  * Coordinates. The screen origin (0,0) is the top-left pixel. X grows right and
  * Y grows down.
@@ -150,6 +151,13 @@
 
 /* Controls */
 #define RC_BUTTON_COUNT              8
+
+/* Saves (section 14) */
+#define RC_SAVE_SIZE_MIN          4096  /* bytes of save RAM; a size is a power of two */
+#define RC_SAVE_SIZE_MAX        131072
+#define RC_SAVE_META_ENTRIES        32  /* metadata entries in a save */
+#define RC_SAVE_META_BYTES        1024  /* their values, all together */
+#define RC_SAVE_NAME_MAX            31  /* characters in an entry's name */
 
 /* DMG mode (section 13): what a DMG game reaches of the same machine.
  * 384 tiles of data (6 KB) plus two 32x32 maps of tile indexes alone (2 KB)
@@ -240,7 +248,8 @@ void rc_InitHeadless(void);
  *   feed off; frame counter 0; the generator seeded with RC_SEED_DEFAULT;
  *   the DMG shade selectors back to 0,1,2,3; debug counters cleared.
  * The colors a DMG game's shades stand for are the player's, not the game's, and
- * are kept. */
+ * are kept. So is the save: the open save and its working copy are untouched
+ * (section 14). */
 void rc_Reset(void);
 
 /* Runs the game loop, calling Frame(User) 60 times per second.
@@ -908,7 +917,121 @@ static inline void rc__InitModeHeadless(void)
 
 
 /* ---------------------------------------------------------------------------
- * 14. DEBUG
+ * 14. SAVES
+ * ---------------------------------------------------------------------------
+ *
+ * A game keeps one save, as a cartridge keeps its battery-backed RAM. It holds:
+ *   - SAVE RAM: a block of bytes the game lays out as it likes, slots and all.
+ *     Only the game that owns the save can read it.
+ *   - METADATA: named entries that any game can read, for one game to see what
+ *     another has done. Names and values are the game's own.
+ *
+ * Two things identify a save, and the game defines both, once, in its own
+ * header:
+ *   - A UUID, which names the save. Make one when the game is made (uuidgen, or
+ *     Python's uuid.uuid4()) and never change it, or the game loses its save.
+ *     It is the save's one required entry, and it is public: another game reads
+ *     the metadata by it.
+ *   - A two-byte KEY, which writing the save requires. The first commit stores
+ *     it, and from then on only an open with the same key may write the save.
+ *
+ * The size of save RAM is chosen in the boot sequence's header, bios/bios.h, by
+ * uncommenting one of the BIOS_SAVE_SIZE lines: a power of two from 4 KB to
+ * 128 KB.
+ *
+ *     // main.h
+ *     #define GAMEUUID "3f2a9c1e-7b4d-4e8a-9c21-5d6e7f809a1b"
+ *     #define GAMEKEY  0x5A3C
+ *
+ *     // main.c, after rc_Init()
+ *     typedef struct { uint32_t HiScore; uint8_t Level; } Progress;
+ *     Progress *Save;
+ *
+ *     rc_SaveOpen(GAMEUUID, GAMEKEY, BIOS_SAVE_SIZE);
+ *     Save = rc_SaveData();               // zeros in a new save
+ *     ...
+ *     Save->HiScore = Score;
+ *     rc_SaveMetaSet("hiscore", &Save->HiScore, sizeof Save->HiScore);
+ *     if (!rc_SaveCommit()) { ... }       // tell the player it wasn't saved
+ *
+ *     // another game
+ *     uint32_t Theirs;
+ *     if (rc_SaveMetaGet(THEIRUUID, "hiscore", &Theirs, sizeof Theirs) == 4) ...
+ *
+ * The working copy. rc_SaveOpen() reads the save into a working copy, and the
+ * game changes only that. rc_SaveCommit() writes all of it at once, so a save is
+ * never left half-written. Opening again, or closing the page, drops what was not
+ * committed. A reset keeps the working copy, so the boot sequence's reset can
+ * come before or after the open.
+ *
+ * Errors. Unlike the rest of the SDK, rc_SaveOpen(), rc_SaveCommit() and
+ * rc_SaveMetaSet() report failure, because storage can really refuse: a browser
+ * can turn it off, or run out of room for it.
+ *
+ * Where saves are kept. After rc_Init(), in the browser's local storage, one item
+ * named rc.save.<uuid> per game, shared by every game served from the same site.
+ * Before rc_Init(), and after rc_InitHeadless(), in memory for as long as the
+ * program runs, so a test never touches a player's saves.
+ *
+ * What the key does not do. It stops one game writing over another's save
+ * through these calls, by mistake or with a copied UUID. It is not security:
+ * 65,536 keys take no time to try, and any script on the same site can change
+ * local storage directly.
+ *
+ * Metadata names are 1..RC_SAVE_NAME_MAX characters of a-z, 0-9, '_' and '-'. A
+ * save holds up to RC_SAVE_META_ENTRIES entries, whose values add up to at most
+ * RC_SAVE_META_BYTES.
+ * ------------------------------------------------------------------------- */
+
+/* What rc_SaveOpen() found. */
+enum {
+    RC_SAVE_NEW = 0,    /* no save yet: save RAM is zeros, there is no metadata */
+    RC_SAVE_LOADED,     /* the save was read into the working copy */
+    RC_SAVE_LOCKED,     /* the save has another key: nothing was read, commits fail */
+    RC_SAVE_DAMAGED,    /* the save can't be read: nothing was read, commits fail */
+    RC_SAVE_BAD_ID      /* Uuid is not a UUID: commits fail */
+};
+
+/* Opens the game's save and reads it into the working copy, dropping whatever
+ * was open before. Uuid is the 36-character form, in any case; the all-zero UUID
+ * is not one. Size is the size of save RAM: a size that is not one of the powers
+ * of two from RC_SAVE_SIZE_MIN to RC_SAVE_SIZE_MAX counts as the next one up, or
+ * as the largest. A save kept at another size keeps what fits of its save RAM,
+ * and the rest starts as zeros. Returns an RC_SAVE_ value. */
+int rc_SaveOpen(const char *Uuid, uint16_t Key, int Size);
+
+/* The working copy's save RAM: rc_SaveSize() bytes, zeros until something is
+ * read or written. Never NULL. */
+void *rc_SaveData(void);
+
+/* The size of save RAM, or 0 before the first rc_SaveOpen(). */
+int rc_SaveSize(void);
+
+/* Sets a metadata entry in the working copy to Size bytes of Data, replacing an
+ * entry of the same name. Size 0 is an entry with no bytes. False, changing
+ * nothing, before the first rc_SaveOpen(), for a name that is not legal, or when
+ * it does not fit. */
+bool rc_SaveMetaSet(const char *Name, const void *Data, int Size);
+
+/* Removes a metadata entry from the working copy, if there is one. */
+void rc_SaveMetaClear(const char *Name);
+
+/* Writes the working copy as the save, all at once. False, writing nothing, if
+ * the open did not return RC_SAVE_NEW or RC_SAVE_LOADED, if the save has since
+ * been written with another key, or if storage refused. */
+bool rc_SaveCommit(void);
+
+/* True if a save is stored under Uuid, whatever its key. */
+bool rc_SaveExists(const char *Uuid);
+
+/* Reads a metadata entry of any game's save, as last committed, copying at most
+ * Size bytes of it to Out. Returns the entry's full length, or -1 if there is no
+ * such save or entry. With Out NULL it only returns the length. */
+int rc_SaveMetaGet(const char *Uuid, const char *Name, void *Out, int Size);
+
+
+/* ---------------------------------------------------------------------------
+ * 15. DEBUG
  * ---------------------------------------------------------------------------
  *
  * Turn debug on with one line BEFORE including this header:
@@ -1271,8 +1394,8 @@ static inline void rc__CheckMusicPlay(const char *File, int Line, const rc_Music
 static inline void rc__CheckButtons(const char *File, int Line, int b) {
     RC__WARN_IF(b < 0 || b > RC_BTN_ALL, "button mask 0x%X has bits outside the 8 inputs", (unsigned)b);
 }
-static inline bool rc__CheckHeld(const char *File, int Line, int b)  { rc__CheckButtons(File, Line, b); return (rc_Held)(b); }
-static inline bool rc__CheckPressed(const char *File, int Line, int b) { rc__CheckButtons(File, Line, b); return (rc_Pressed)(b); }
+static inline bool rc__CheckHeld(const char *File, int Line, int b)     { rc__CheckButtons(File, Line, b); return (rc_Held)(b); }
+static inline bool rc__CheckPressed(const char *File, int Line, int b)  { rc__CheckButtons(File, Line, b); return (rc_Pressed)(b); }
 static inline bool rc__CheckReleased(const char *File, int Line, int b) { rc__CheckButtons(File, Line, b); return (rc_Released)(b); }
 static inline void rc__CheckInputFeed(const char *File, int Line, int b) { rc__CheckButtons(File, Line, b); (rc_InputFeed)(b); }
 static inline int rc__CheckRandomBelow(const char *File, int Line, int n) {
@@ -1310,8 +1433,8 @@ static inline void rc__CheckDmgSpriteColors(const char *File, int Line, int p, c
     (rc_DmgSpriteColors)(p, Ramp);
 }
 static inline void rc__CheckInit(const char *Title) { rc__InitMode(Title); rc__DbgEnable(); }
-static inline void rc__CheckInitHeadless(void)    { rc__InitModeHeadless(); rc__DbgEnable(); }
-static inline void rc__CheckReset(void)           { (rc_Reset)(); rc__DbgEnable(); }
+static inline void rc__CheckInitHeadless(void)      { rc__InitModeHeadless(); rc__DbgEnable(); }
+static inline void rc__CheckReset(void)             { (rc_Reset)(); rc__DbgEnable(); }
 
 /* These are variadic so that compound literals with commas pass through. */
 #define rc_Init(...)            rc__CheckInit(__VA_ARGS__)

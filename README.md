@@ -25,6 +25,7 @@ The SDK ships with an art editor and an audio editor that export assets straight
 | **Audio** | 4 channels: pulse with sweep, pulse, 32-sample wave, noise. Stereo panning, master volume, 44.1 kHz output |
 | **Music** | Frame-timed event tables, looping, shared with sound effects |
 | **Random** | A seedable PCG generator, seeds taken from the computer clock, unbiased ranges |
+| **Saves** | One save per game, kept in the browser's local storage: 4 KB to 128 KB of save RAM the game lays out itself, and named metadata any other game can read. A UUID names it and a two-byte key guards writing it, and a commit writes it all at once |
 | **Controls** | D-pad + A, B, C, Start. Two keyboard layouts and up to 4 gamepads, merged into one controller |
 | **Testing** | Headless mode (browser or Node.js), frame stepping, input feeding, pixel and audio readback. The SDK's own suite runs with `make test` |
 | **DMG mode** | An `RC_DMG` build holds a game to 384 tiles, one background palette and two sprite palettes, writing shade selectors rather than colors |
@@ -93,7 +94,8 @@ it. It covers:
 11. Asset data formats
 12. Random numbers
 13. DMG mode
-14. Debug
+14. Saves
+15. Debug
 
 The editors are documented in [`tools/README.md`](tools/README.md), and the boot sequence a game builds in
 by [`bios/README.md`](bios/README.md).
@@ -207,7 +209,7 @@ rcsdk-v1.1.0/
 | Path | Contents |
 | --- | --- |
 | `inc/rc_dev.h` | Public API and reference |
-| `src/` | SDK source: `core.c`, `display.c`, `dmg.c`, `audio.c`, `input.c`, `rng.c`, `platform.c` |
+| `src/` | SDK source: `core.c`, `display.c`, `dmg.c`, `audio.c`, `input.c`, `rng.c`, `save.c`, `platform.c` |
 | `tools/` | Art and audio editors |
 | `bios/` | The boot sequence a game builds in: the logo and the scheme picker ([`bios/README.md`](bios/README.md)) |
 | `tests/` | Test programs, run with `make test` ([`tests/README.md`](tests/README.md)) |

@@ -96,10 +96,11 @@ OBJS = $(objDir)/core.o     \
        $(objDir)/input.o    \
        $(objDir)/audio.o    \
        $(objDir)/rng.o      \
+       $(objDir)/save.o     \
        $(objDir)/platform.o
 
 # Tests
-TESTS   = core rng tiles map sprites audio music input dmg bios biosdmg debug
+TESTS   = core rng save tiles map sprites audio music input dmg bios biosdmg debug
 BIOS_JS = $(testTMP)/test_bios.js $(testTMP)/test_biosdmg.js
 TEST_JS = $(TESTS:%=$(testTMP)/test_%.js)
 

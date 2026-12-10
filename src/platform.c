@@ -1,5 +1,5 @@
-/* platform.c - browser window, picture output, audio device and input
- * devices. This is the only SDK file that uses raylib or Emscripten. */
+/* platform.c - browser window, picture output, audio device, input devices and
+ * save storage. This is the only SDK file that uses raylib or Emscripten. */
 
 #ifndef __EMSCRIPTEN__
 #error "The Roswell Color SDK targets WebAssembly. Build it with emcc."
@@ -256,6 +256,54 @@ static void Present(bool NewPicture)
                    (Vector2){ 0, 0 }, 0.0f, WHITE);
     DrawDebugPanel();
     EndDrawing();
+}
+
+/* --- Saves --------------------------------------------------------------- */
+
+/* A save is plain ASCII text, so it crosses between C and JavaScript one byte to
+ * a character. Persistent saves live in the browser's local storage, where an
+ * error (storage turned off, or full) reads as no save and refuses a write. The
+ * rest live on Module, which lasts as long as the program, in a browser or under
+ * Node.js. */
+EM_JS(int, rc_JsSaveRead, (const char *Name, char *Out, int Size, int Persistent), {
+    var key = '', text, i;
+    for (i = Name; HEAPU8[i]; i++) key += String.fromCharCode(HEAPU8[i]);
+    try {
+        if (Persistent) text = window.localStorage.getItem(key);
+        else text = Module.rcSaves ? Module.rcSaves[key] : undefined;
+    } catch (err) {
+        return -1;
+    }
+    if (text === null || text === undefined) return -1;
+    if (text.length < Size) {
+        for (i = 0; i < text.length; i++) HEAPU8[Out + i] = text.charCodeAt(i) & 255;
+        HEAPU8[Out + text.length] = 0;
+    }
+    return text.length;
+})
+
+EM_JS(int, rc_JsSaveWrite, (const char *Name, const char *Text, int Length, int Persistent), {
+    var key = '', text = '', i;
+    for (i = Name; HEAPU8[i]; i++) key += String.fromCharCode(HEAPU8[i]);
+    for (i = 0; i < Length; i += 8192)
+        text += String.fromCharCode.apply(null, HEAPU8.subarray(Text + i, Text + Math.min(i + 8192, Length)));
+    try {
+        if (Persistent) window.localStorage.setItem(key, text);
+        else (Module.rcSaves = Module.rcSaves || {})[key] = text;
+    } catch (err) {
+        return 0;
+    }
+    return 1;
+})
+
+int rc__PlatformSaveRead(const char *Name, char *Out, int Size, bool Persistent)
+{
+    return rc_JsSaveRead(Name, Out, Size, Persistent ? 1 : 0);
+}
+
+bool rc__PlatformSaveWrite(const char *Name, const char *Text, int Length, bool Persistent)
+{
+    return rc_JsSaveWrite(Name, Text, Length, Persistent ? 1 : 0) != 0;
 }
 
 /* --- Lifecycle ----------------------------------------------------------- */
