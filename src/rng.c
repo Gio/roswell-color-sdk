@@ -34,7 +34,7 @@ static void SeedState(uint32_t Seed)
     Step();
 }
 
-/* Lets rc_Random() work before rc_Init(), from the same seed a reset gives. */
+/* Lets rc_Random() work before the console starts, from the same seed a reset gives. */
 static void EnsureSeeded(void)
 {
     if (!Seeded) SeedState(RC_SEED_DEFAULT);

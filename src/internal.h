@@ -47,7 +47,6 @@ void rc__FrameEnd(void);
 void rc__RunGameFrame(void);
 int  rc__DebugPanel(char *Out, int Size);    /* returns 0 when the panel is off */
 uint32_t rc__WarningCount(void);
-bool rc__Windowed(void);                     /* rc_Init() opened a window */
 
 /* Platform (platform.c): the only file that uses raylib or the browser. */
 void    rc__PlatformInit(const char *Title);
@@ -55,11 +54,10 @@ void    rc__PlatformRun(void);
 uint8_t rc__PlatformPoll(void);
 void    rc__PlatformAudio(const int16_t *Samples);
 
-/* Saves (platform.c): one item of text under each name. Persistent ones are kept
- * in the browser's local storage, the rest in memory for as long as the program
- * runs. Read returns the text's length, copying it to Out only if it fits
- * (length < Size), or -1 if there is none. Write returns false if refused. */
-int  rc__PlatformSaveRead(const char *Name, char *Out, int Size, bool Persistent);
-bool rc__PlatformSaveWrite(const char *Name, const char *Text, int Length, bool Persistent);
+/* Saves (platform.c): one item of text under each name, kept in the browser's
+ * local storage. Read returns the text's length, copying it to Out only if it
+ * fits (length < Size), or -1 if there is none. Write returns false if refused. */
+int  rc__PlatformSaveRead(const char *Name, char *Out, int Size);
+bool rc__PlatformSaveWrite(const char *Name, const char *Text, int Length);
 
 #endif /* RC_INTERNAL_H */

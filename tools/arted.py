@@ -32,8 +32,8 @@ reaches one 256-tile slot of each layer group, has no cell attributes, and has t
 start at shades 1, 2, 3. The editor holds its art to that, shows it in a DMG color scheme, and `check` reports
 anything the art could not do as a DMG game. Its palettes are not exported, since a DMG game names no
 color; they stay in the project as the editor's preview of the art. What it exports instead is the schemes,
-as ART_DMG_SCHEMES: the colors a shade stands for, for the console to push with rc_DmgBgColors() and
-rc_DmgSpriteColors(). Three of those schemes are the editor's own, the same in every project and in none
+as ART_DMG_SCHEMES: the colors a shade stands for, for the console to push with bios__DmgBgColors() and
+bios__DmgSpriteColors(). Three of those schemes are the editor's own, the same in every project and in none
 of its files; a project can add schemes of its own after them (schemes/<s>.json, New > Scheme), and those are
 the ones it can change. The files are laid out the same either way: the flag is a budget, not a format, so a
 project can be made one and turned back.
@@ -1096,7 +1096,7 @@ ART_H_NO_PALETTES = ''' * PALETTES: none, in a DMG project. A DMG game names no 
  *
  * DMG SCHEMES (art_Scheme): ART_DMG_SCHEMES[ART_DMG_SCHEME_COUNT], the colors a shade stands for: a
  *   ramp of 4 for the background and one for each sprite palette, shade 0 first. ART_DMG_<NAME> is a
- *   scheme's place in the table. Push one with rc_DmgBgColors() and rc_DmgSpriteColors(); which
+ *   scheme's place in the table. Push one with bios__DmgBgColors() and bios__DmgSpriteColors(); which
  *   one a DMG game is shown in is the console's business, not the game's.
  *'''
 ART_H_TOP = '''/* art.h - the game art as Roswell Color data.
@@ -2571,7 +2571,7 @@ def new_scheme(proj):
 class SchemeEditor(Editor):
     """The schemes a DMG game can be shown in: the three the editor holds, then the project's own. A
     scheme is three ramps of four colors - the background's, OBP0's and OBP1's - and the console pushes
-    one of them with rc_DmgBgColors() and rc_DmgSpriteColors()."""
+    one of them with bios__DmgBgColors() and bios__DmgSpriteColors()."""
 
     def __init__(self, master, app, loc):
         super().__init__(master, app, loc)

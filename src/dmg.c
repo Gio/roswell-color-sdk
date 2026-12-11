@@ -74,14 +74,14 @@ void rc_DmgSpriteShades(int Palette, int S1, int S2, int S3)
     rc__DmgApply();
 }
 
-void rc_DmgBgColors(const rc_Color Ramp[RC_DMG_SHADES])
+void bios__DmgBgColors(const rc_Color Ramp[RC_DMG_SHADES])
 {
     if (!Dmg || !Ramp) return;
     SetRamp(Ramps[0], Ramp);
     rc__DmgApply();
 }
 
-void rc_DmgSpriteColors(int Palette, const rc_Color Ramp[RC_DMG_SHADES])
+void bios__DmgSpriteColors(int Palette, const rc_Color Ramp[RC_DMG_SHADES])
 {
     if (!Dmg || !Ramp || Palette < 0 || Palette >= RC_DMG_SPRITE_PALETTES) return;
     SetRamp(Ramps[1 + Palette], Ramp);

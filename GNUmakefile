@@ -36,8 +36,8 @@
 ##### §1 Setup #####
 ### §1.1 Names
 NAME       = rcsdk
-VERSION    = 1
-SUBVERSION = 1
+VERSION    = 2
+SUBVERSION = 0
 MINVERSION = 0
 DIST_NAME  = $(NAME)-v$(VERSION).$(SUBVERSION).$(MINVERSION)
 
@@ -50,19 +50,15 @@ CC   = emcc
 AR   = emar
 TAR  = tar
 ZIP  = lzip
-NODE = node
 
 # Flags (tests link emscripten's own GLFW, which libraylib.web.a needs)
 CFLAGS    = -std=c99 -Wall -Wextra -O2
-TESTFLAGS =
-TESTLIBS  = -sUSE_GLFW=3
 
 
 ### §1.3 Directories
 srcDir  = src
 toolDir = tools
 biosDir = bios
-testDir = tests
 incDir  = inc
 libDir  = lib
 venDir  = vendor
@@ -99,11 +95,6 @@ OBJS = $(objDir)/core.o     \
        $(objDir)/save.o     \
        $(objDir)/platform.o
 
-# Tests
-TESTS   = core rng save tiles map sprites audio music input dmg bios biosdmg debug
-BIOS_JS = $(testTMP)/test_bios.js $(testTMP)/test_biosdmg.js
-TEST_JS = $(TESTS:%=$(testTMP)/test_%.js)
-
 # Outputs
 TMP_LIB    = $(tmpDir)/librc.a
 
@@ -119,22 +110,6 @@ TMP_LIB    = $(tmpDir)/librc.a
 $(objDir)/%.o: $(srcDir)/%.c $(srcDir)/internal.h $(incDir)/rc_dev.h $(RAYLIB_HEADER)
 » @mkdir -p $(@D)
 » $(CC) $(CFLAGS) -I$(srcDir) -I$(incDir) -I$(rayINC) -c -o $@ $<
-
-# Test programs
-$(testTMP)/test_%.js: $(testDir)/test_%.c $(testDir)/rctest.h $(TMP_LIB) $(RAYLIB_LIB)
-» @mkdir -p $(@D)
-» $(CC) $(CFLAGS) $(TESTFLAGS) -I$(incDir) -I$(rayINC) -o $@ $< $(TMP_LIB) $(RAYLIB_LIB) $(TESTLIBS)
-
-# BIOS test
-$(BIOS_JS): $(testTMP)/test_%.js: $(testDir)/test_%.c $(testDir)/rctest.h \
-            $(biosDir)/bios.c $(biosDir)/bios.h $(TMP_LIB) $(RAYLIB_LIB)
-» @mkdir -p $(@D)
-» $(CC) $(CFLAGS) $(TESTFLAGS) -I$(incDir) -I$(rayINC) -I$(biosDir) -o $@ \
-      $< $(biosDir)/bios.c $(TMP_LIB) $(RAYLIB_LIB) $(TESTLIBS)
-
-$(testTMP)/test_dmg.js:     TESTFLAGS = -DRC_DMG
-$(testTMP)/test_biosdmg.js: TESTFLAGS = -DRC_DMG
-$(testTMP)/test_debug.js:   TESTFLAGS = -DRC_DEBUG
 
 
 
@@ -183,8 +158,8 @@ $(TMP_LIB): $(OBJS)
 ### §3.2 Tasting
 # Test suite
 .PHONY: test
-test: $(TEST_JS)
-» @for t in $(TEST_JS); do $(NODE) $$t || exit 1; done
+test: release
+» $(MAKE) -C tests test
 
 
 ### §3.3 Serving

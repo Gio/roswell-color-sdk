@@ -1,57 +1,68 @@
-/* bios.h - the Roswell Color boot sequence.
+/* bios.h - the Roswell Color firmware: power-on, the boot sequence, and the
+ * hand-over to the game.
  *
- * The console's logo, and the scheme picker a DMG game is shown through. It is
- * built into the game rather than into the library, because what a shade looks
- * like is the console's business and the schemes live in the art project:
+ * The BIOS is the console's own program, built into the game rather than into
+ * the library. It has main(). It starts the console as the cartridge header
+ * below says, shows the console's logo, lets a DMG game's player pick a color
+ * scheme, opens the game's save, and then hands over by calling the game's one
+ * entry point:
  *
- *     static void Apply(int k)            // push the scheme the player is on
+ *     void rc_GameStart(void)
  *     {
- *         rc_DmgBgColors(ART_DMG_SCHEMES[k].Bg);
- *         rc_DmgSpriteColors(0, ART_DMG_SCHEMES[k].Obp0);
- *         rc_DmgSpriteColors(1, ART_DMG_SCHEMES[k].Obp1);
+ *         ...set the console up for the game...
+ *         rc_Run(Frame, NULL);        // the game's frame function, from the next frame
  *     }
  *
- *     static void Frame(void *User)
- *     {
- *         if (bios_Frame(ART_DMG_SCHEME_COUNT, Apply)) return;    // booting
- *         ...the game...
- *     }
- *
- * A color game has no scheme to pick, so it passes nothing: bios_Frame(0, NULL).
- * The boot sequence ends with rc_Reset(), so the game starts from a clean console
- * at frame 0 - and a reset keeps the colors, which are the player's.
+ * rc_GameStart() runs inside a frame, on a clean console at frame 0, with the
+ * save open. From then on the game owns every frame; the BIOS does nothing more
+ * unless the game calls bios_Again(). See rc_dev.h section 4.
  *
  * The BIOS is what a game reaches the library through, so this is the game's
  * header: each of the game's own files includes it first, in place of rc_dev.h,
- * which it includes after the cartridge header below. The data files the editors
- * write include rc_dev.h themselves; nothing in them differs between a DMG game
- * and a color one.
+ * which it includes after the cartridge header below. The data files the
+ * editors write include rc_dev.h themselves; nothing in them differs between a
+ * DMG game and a color one.
  */
 #ifndef BIOS_H
 #define BIOS_H
 
 #ifdef RC_DEV_H
-#error "Include bios.h before rc_dev.h (or in its place): it decides what kind of game this is."
+#error "Include bios.h before rc_dev.h (or in its place): the cartridge header decides what kind of game this is."
 #endif
 
 /* --- The cartridge header ------------------------------------------------ */
+
+/* The game, in printable ASCII. The console writes these four into the game's
+ * save, where a catalog of saves reads them; longer text does not build. */
+#define BIOS_GAME_TITLE     "My game"           /* up to 63 characters */
+#define BIOS_GAME_VERSION   "1.0"               /* up to 15 */
+#define BIOS_GAME_COMPANY   "My company"        /* up to 31 */
+#define BIOS_GAME_YEAR      "2026"              /* up to 4 */
 
 /* A DMG game: uncomment to hold the game to the older machine inside the
  * console. See rc_dev.h section 13. */
 // #define RC_DMG
 
+/* A DMG game's color schemes, which the player picks from while the logo is up,
+ * as tools/arted.py exports them to art.h. Leave them out and a DMG game is
+ * shown on the DMG's own green screen. A color game names its own colors and
+ * leaves these commented out. */
+// #define BIOS_SCHEMES        ART_DMG_SCHEMES
+// #define BIOS_SCHEME_COUNT   ART_DMG_SCHEME_COUNT
+
 /* The game's save: its name and the key that writes it. Make the UUID once, when
  * the game is made (uuidgen, or Python's uuid.uuid4()), and never change it, or
  * the game loses its save. It is public: other games read the save's metadata by
  * it. The key is the game's own; pick any two bytes. The all-zero UUID here is a
- * placeholder that rc_SaveOpen() refuses, so a game saves nothing until it is
+ * placeholder that the console refuses, so a game saves nothing until it is
  * given its own. See rc_dev.h section 14. */
 #define BIOS_GAME_UUID      "00000000-0000-0000-0000-000000000000"
 #define BIOS_GAME_KEY       0x0000
 
-/* The size of the game's save RAM, in bytes. Leave exactly one line uncommented,
- * and pass it when opening the save:
- * rc_SaveOpen(BIOS_GAME_UUID, BIOS_GAME_KEY, BIOS_SAVE_SIZE). */
+/* The size of the game's save RAM, in bytes. Leave exactly one line
+ * uncommented. A save of size 0 has no save RAM: it holds only what the console
+ * writes into every save, so the game still shows up in a catalog. */
+// #define BIOS_SAVE_SIZE      0        /*   none */
 // #define BIOS_SAVE_SIZE   4096        /*   4 KB */
 #define BIOS_SAVE_SIZE      8192        /*   8 KB */
 // #define BIOS_SAVE_SIZE  16384        /*  16 KB */
@@ -61,23 +72,28 @@
 
 /* ------------------------------------------------------------------------- */
 
+#if defined(BIOS_SCHEMES) != defined(BIOS_SCHEME_COUNT)
+#error "The cartridge header defines one of BIOS_SCHEMES and BIOS_SCHEME_COUNT: define both, or neither."
+#endif
+
 #include "rc_dev.h"
 
-/* Pushes the colors of scheme k, 0..SchemeCount-1. The boot sequence calls it
- * once at the start and again each time the player cycles, so the logo is shown
- * in the scheme being picked. */
-typedef void (*bios_SchemeFn)(int Scheme);
+/* A DMG game's schemes live in its art. */
+#if defined(RC_DMG) && defined(BIOS_SCHEMES)
+#include "art.h"
+#endif
 
-/* One frame of the boot sequence: draws it and reads the picker. True while it
- * owns the frame, false once it has handed over. Call it first in your frame
- * function, with the same arguments every frame, and return while it is true.
- * SchemeCount 0 or 1, or Apply NULL, means no picker. */
-bool bios_Frame(int SchemeCount, bios_SchemeFn Apply);
+/* The game's entry point, which the game defines. The BIOS calls it once the
+ * boot sequence is over, and again after each bios_Again(). */
+void rc_GameStart(void);
 
-/* The scheme the player left it on. */
+/* The scheme the player left a DMG game on: an index into BIOS_SCHEMES, 0 for a
+ * game with none. */
 int bios_Scheme(void);
 
-/* Runs it again from the top, for a test or a soft reset. */
+/* A soft reset. From the next frame the BIOS takes the frames back, runs the
+ * boot sequence from the top, opens the save again - which drops what the game
+ * had not committed - and calls rc_GameStart() again. */
 void bios_Again(void);
 
 #endif /* BIOS_H */

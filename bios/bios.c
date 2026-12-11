@@ -1,10 +1,25 @@
-/* bios.c - the Roswell Color boot sequence: the logo, and a DMG game's scheme picker.
+/* bios.c - the Roswell Color firmware: main(), the boot sequence with its logo
+ * and a DMG game's scheme picker, and the hand-over to rc_GameStart().
  *
  * This is the console, not the library: it is built into the game, so a game can be
  * handed a different one. See bios/README.md.
  */
 
 #include "bios.h"
+
+/* The cartridge header's text has to fit the save's entries, which keep room
+ * for it: a size of -1 here stops the build. */
+typedef char TitleFits  [sizeof BIOS_GAME_TITLE   - 1 <= RC_SAVE_TITLE_MAX   ? 1 : -1];
+typedef char VersionFits[sizeof BIOS_GAME_VERSION - 1 <= RC_SAVE_VERSION_MAX ? 1 : -1];
+typedef char CompanyFits[sizeof BIOS_GAME_COMPANY - 1 <= RC_SAVE_COMPANY_MAX ? 1 : -1];
+typedef char YearFits   [sizeof BIOS_GAME_YEAR    - 1 <= RC_SAVE_YEAR_CHARS  ? 1 : -1];
+
+/* The schemes a DMG game's player picks from, if its cartridge header names any. */
+#if defined(RC_DMG) && defined(BIOS_SCHEMES)
+#define SCHEME_COUNT BIOS_SCHEME_COUNT
+#else
+#define SCHEME_COUNT 0
+#endif
 
 /* How long it is up, in frames. The hold waits while the player is picking. */
 #define FADE    30
@@ -102,7 +117,7 @@ static const uint8_t STEPS[4][RC_DMG_SHADES] = {
 
 static int  Now = -1;       /* the frame it is on, -1 before the first */
 static int  Scheme;
-static bool Done;
+static bool Done;           /* handed over */
 
 static rc_Color Mix(rc_Color From, rc_Color To, int Level)
 {
@@ -154,43 +169,73 @@ static void Setup(bool Picker)
         }
 }
 
-bool bios_Frame(int SchemeCount, bios_SchemeFn Apply)
+/* Pushes the colors of scheme k, so the logo is shown in the scheme being
+ * picked and the game in the one picked. */
+static void Apply(int k)
 {
-    bool Picking;
+#if SCHEME_COUNT > 0
+    bios__DmgBgColors(BIOS_SCHEMES[k].Bg);
+    bios__DmgSpriteColors(0, BIOS_SCHEMES[k].Obp0);
+    bios__DmgSpriteColors(1, BIOS_SCHEMES[k].Obp1);
+#else
+    (void)k;
+#endif
+}
+
+/* One frame of the boot sequence: draws it and reads the picker. False once it
+ * is over. */
+static bool Step(void)
+{
+    bool Picking = false;
     int Level;
 
-    if (Done) return false;
     if (Now < 0) {
-        Setup(SchemeCount > 1);
+        Setup(SCHEME_COUNT > 1);
         Now = 0;
-        if (Apply && SchemeCount > 0) Apply(Scheme);
+        if (SCHEME_COUNT > 0) Apply(Scheme);
     }
 
     /* Hold A, B and C together and press Up or Down to cycle. Only a DMG game has
      * schemes to cycle: a color game names its own colors. */
-    Picking = rc_Dmg() && SchemeCount > 1 &&
-              rc_Held(RC_BTN_A) && rc_Held(RC_BTN_B) && rc_Held(RC_BTN_C);
+#if SCHEME_COUNT > 1
+    Picking = rc_Held(RC_BTN_A) && rc_Held(RC_BTN_B) && rc_Held(RC_BTN_C);
     if (Picking) {
         int d = rc_Pressed(RC_BTN_DOWN) ? 1 : rc_Pressed(RC_BTN_UP) ? -1 : 0;
         if (d) {
-            Scheme = (Scheme + d + SchemeCount) % SchemeCount;
-            if (Apply) Apply(Scheme);
+            Scheme = (Scheme + d + SCHEME_COUNT) % SCHEME_COUNT;
+            Apply(Scheme);
         }
     }
+#endif
 
     if (rc_Pressed(RC_BTN_START))
         Now = TOTAL;                        /* skipped */
-    if (Now >= TOTAL) {
-        Done = true;
-        rc_Reset();     /* a clean console for the game; the colors pushed for it are kept */
-        return false;
-    }
+    if (Now >= TOTAL) return false;
     Level = Now < FADE ? Now * 255 / FADE :
             Now < FADE + HOLD ? 255 : (TOTAL - 1 - Now) * 255 / FADE;
     Paint(Level);
     if (!(Picking && Now >= FADE && Now < FADE + HOLD))
         Now++;                              /* the hold waits while the player picks */
     return true;
+}
+
+/* Gives the game a clean console and its save, then the frames. */
+static void HandOver(void)
+{
+    rc_Reset();         /* the colors pushed for the game are the player's, and are kept */
+    bios__SaveOpen(BIOS_GAME_UUID, BIOS_GAME_KEY, BIOS_SAVE_SIZE);
+    if (bios__SaveStamp(BIOS_GAME_TITLE, BIOS_GAME_VERSION, BIOS_GAME_COMPANY, BIOS_GAME_YEAR))
+        rc_SaveCommit();
+    rc_GameStart();     /* which installs the game's frame function with rc_Run() */
+}
+
+/* The BIOS's frame function, until the game installs its own. */
+static void Boot(void *User)
+{
+    (void)User;
+    if (Done || Step()) return;
+    Done = true;
+    HandOver();
 }
 
 int bios_Scheme(void)
@@ -202,4 +247,16 @@ void bios_Again(void)
 {
     Now = -1;
     Done = false;
+    rc_Run(Boot, NULL);
+}
+
+int main(void)
+{
+#ifdef RC_DMG
+    bios__DmgInit(BIOS_GAME_TITLE);
+#else
+    bios__Init(BIOS_GAME_TITLE);
+#endif
+    rc_Run(Boot, NULL);     /* never returns in the browser */
+    return 0;
 }

@@ -7,10 +7,13 @@
  *     id 3f2a9c1e-7b4d-4e8a-9c21-5d6e7f809a1b
  *     key 5a3c
  *     data <the save RAM, base64>
- *     meta hiscore <the entry's value, base64>
+ *     meta title <the entry's value, base64>
+ *     meta hiscore <...>
  *
- * rc_SaveOpen() reads it into the working copy below, the game changes that,
- * and rc_SaveCommit() writes the whole of it back at once. */
+ * The BIOS opens it with bios__SaveOpen(), which reads it into the working copy
+ * below, and stamps the console's entries into it with bios__SaveStamp(). The game
+ * changes the working copy, and rc_SaveCommit() writes the whole of it back at
+ * once. */
 
 #include <stdio.h>
 #include <string.h>
@@ -27,16 +30,19 @@
 #define RECORD_MAX (80 + BASE64_CHARS(RC_SAVE_SIZE_MAX) + BASE64_CHARS(RC_SAVE_META_BYTES) + \
                     RC_SAVE_META_ENTRIES * (8 + RC_SAVE_NAME_MAX + 4))
 
-/* What rc_SaveOpen() returned, or NOT_OPEN before the first call. */
-#define NOT_OPEN (-1)
+/* The console's own metadata entries: every save has them, the BIOS stamps
+ * them, and a game can read them but never set them. */
+static const char *const RESERVED[RC_SAVE_RESERVED_ENTRIES] = {
+    "title", "game_id", "game_version", "company", "platform_code", "year"
+};
 
 typedef struct {
     char Name[RC_SAVE_NAME_MAX + 1];
     int  Offset, Length;                       /* the value, in MetaBytes */
 } MetaEntry;
 
-/* The working copy. */
-static int       OpenState = NOT_OPEN;
+/* The working copy, and what the open found. */
+static int       Found = RC_SAVE_NOT_OPEN;
 static char      OpenId[ID_CHARS + 1];
 static uint16_t  OpenKey;
 static int       OpenSize;
@@ -102,11 +108,22 @@ static bool NameOk(const char *Name)
     return true;
 }
 
-/* The save sizes are the powers of two from RC_SAVE_SIZE_MIN to RC_SAVE_SIZE_MAX.
- * Any other size counts as the next one up, or as the largest. */
+static bool IsReserved(const char *Name)
+{
+    int i;
+
+    for (i = 0; i < RC_SAVE_RESERVED_ENTRIES; i++)
+        if (strcmp(Name, RESERVED[i]) == 0) return true;
+    return false;
+}
+
+/* The save sizes are 0 and the powers of two from RC_SAVE_SIZE_MIN to
+ * RC_SAVE_SIZE_MAX. Any other size counts as the next one up, or as the largest. */
 static int LegalSize(int Size)
 {
     int Legal = RC_SAVE_SIZE_MIN;
+
+    if (Size <= 0) return 0;
 
     while (Legal < Size && Legal < RC_SAVE_SIZE_MAX) Legal *= 2;
     return Legal;
@@ -236,7 +253,7 @@ static int ReadRecord(const char *Id)
     int Length;
 
     StorageName(Id, Name);
-    Length = rc__PlatformSaveRead(Name, Record, RECORD_MAX, rc__Windowed());
+    Length = rc__PlatformSaveRead(Name, Record, RECORD_MAX);
     return Length >= RECORD_MAX ? RECORD_MAX : Length;
 }
 
@@ -315,6 +332,45 @@ static bool PutMeta(const char *Name, const uint8_t *Value, int Length)
     return true;
 }
 
+/* What the game's own entries take, leaving out the one named Except. */
+static void GameUse(const char *Except, int *Count, int *Bytes)
+{
+    int i;
+
+    *Count = 0;
+    *Bytes = 0;
+    for (i = 0; i < MetaCount; i++) {
+        if (IsReserved(Meta[i].Name) || strcmp(Meta[i].Name, Except) == 0) continue;
+        (*Count)++;
+        *Bytes += Meta[i].Length;
+    }
+}
+
+/* Sets a reserved entry to text, unless it already holds exactly that. True if
+ * it changed. */
+static bool PutText(const char *Name, const char *Text, int Length)
+{
+    int Index = FindMeta(Name);
+
+    if (Index >= 0 && Meta[Index].Length == Length &&
+        memcmp(MetaBytes + Meta[Index].Offset, Text, (size_t)Length) == 0) return false;
+    return PutMeta(Name, (const uint8_t *)Text, Length);
+}
+
+/* Copies at most Max characters of In to Out as printable ASCII: any other
+ * character becomes '?'. NULL is empty. Returns the length. */
+static int CleanText(const char *In, int Max, char *Out)
+{
+    int n = 0;
+
+    if (!In) return 0;
+    while (n < Max && In[n]) {
+        char c = In[n];
+        Out[n++] = (c >= 0x20 && c <= 0x7E) ? c : '?';
+    }
+    return n;
+}
+
 /* Empties the working copy: save RAM zeroed, no metadata. */
 static void ClearWorkingCopy(void)
 {
@@ -338,6 +394,7 @@ static bool LoadRecord(int Length)
             if (Base64Decode(Rest, RestChars, Ram, OpenSize) < 0) return false;
         } else if (Field(Line, Chars, "meta", &Rest, &RestChars)) {
             if (!MetaField(Rest, RestChars, Name, &Value, &ValueChars)) return false;
+            if (OpenSize == 0 && !IsReserved(Name)) continue;   /* a 0K save holds only the console's */
             n = Base64Decode(Value, ValueChars, Scratch, RC_SAVE_META_BYTES);
             if (n < 0 || n > RC_SAVE_META_BYTES || !PutMeta(Name, Scratch, n)) return false;
         }
@@ -347,7 +404,20 @@ static bool LoadRecord(int Length)
 
 /* --- The API ------------------------------------------------------------- */
 
-int rc_SaveOpen(const char *Uuid, uint16_t Key, int Size)
+static bool Writable(void) { return Found == RC_SAVE_NEW || Found == RC_SAVE_LOADED; }
+
+/* Reads the stored save into the working copy, if Key may write it. The working
+ * copy is empty otherwise. Returns what it found. */
+static int Load(int Length, uint16_t Key)
+{
+    int State = CheckRecord(Length, OpenId, Key);
+
+    if (State == RC_SAVE_LOADED && !LoadRecord(Length)) State = RC_SAVE_DAMAGED;
+    if (State != RC_SAVE_LOADED) ClearWorkingCopy();
+    return State;
+}
+
+int bios__SaveOpen(const char *Uuid, uint16_t Key, int Size)
 {
     int Length;
 
@@ -356,25 +426,57 @@ int rc_SaveOpen(const char *Uuid, uint16_t Key, int Size)
     OpenSize = LegalSize(Size);
     if (!ReadId(Uuid, OpenId)) {
         OpenId[0] = '\0';
-        return OpenState = RC_SAVE_BAD_ID;
+        return Found = RC_SAVE_BAD_ID;
     }
 
     Length = ReadRecord(OpenId);
-    if (Length < 0) return OpenState = RC_SAVE_NEW;
-
-    OpenState = CheckRecord(Length, OpenId, Key);
-    if (OpenState == RC_SAVE_LOADED && !LoadRecord(Length)) OpenState = RC_SAVE_DAMAGED;
-    if (OpenState != RC_SAVE_LOADED) ClearWorkingCopy();
-    return OpenState;
+    if (Length < 0) return Found = RC_SAVE_NEW;
+    return Found = Load(Length, Key);
 }
 
-int rc_SaveSize(void) { return OpenState == NOT_OPEN ? 0 : OpenSize; }
+bool bios__SaveStamp(const char *Title, const char *Version, const char *Company, const char *Year)
+{
+    char Text[RC_SAVE_TITLE_MAX];
+    const char *Platform = rc_Dmg() ? "RP" : "RPC";
+    bool Changed = false;
+
+    if (!Writable()) return false;
+    Changed |= PutText("title", Text, CleanText(Title, RC_SAVE_TITLE_MAX, Text));
+    Changed |= PutText("game_id", OpenId, ID_CHARS);
+    Changed |= PutText("game_version", Text, CleanText(Version, RC_SAVE_VERSION_MAX, Text));
+    Changed |= PutText("company", Text, CleanText(Company, RC_SAVE_COMPANY_MAX, Text));
+    Changed |= PutText("platform_code", Platform, (int)strlen(Platform));
+    Changed |= PutText("year", Text, CleanText(Year, RC_SAVE_YEAR_CHARS, Text));
+    return Changed;
+}
+
+int rc_SaveState(void) { return Found; }
+
+int rc_SaveSize(void) { return Found == RC_SAVE_NOT_OPEN ? 0 : OpenSize; }
 
 void *rc_SaveData(void) { return Ram; }
 
+void rc_SaveRevert(void)
+{
+    int Length;
+
+    if (!Writable()) return;
+    ClearWorkingCopy();
+    Length = ReadRecord(OpenId);
+    if (Length >= 0) Load(Length, OpenKey);
+}
+
 bool rc_SaveMetaSet(const char *Name, const void *Data, int Size)
 {
-    if (OpenState == NOT_OPEN || !NameOk(Name) || Size < 0 || (Size > 0 && !Data)) return false;
+    int Count, Bytes;
+
+    if (Found == RC_SAVE_NOT_OPEN || OpenSize == 0) return false;
+    if (!NameOk(Name) || IsReserved(Name) || Size < 0 || (Size > 0 && !Data)) return false;
+
+    /* The console's entries keep room of their own, whatever the game sets. */
+    GameUse(Name, &Count, &Bytes);
+    if (Count + 1 > RC_SAVE_META_ENTRIES - RC_SAVE_RESERVED_ENTRIES) return false;
+    if (Bytes + Size > RC_SAVE_META_BYTES - RC_SAVE_RESERVED_BYTES) return false;
     return PutMeta(Name, (const uint8_t *)Data, Size);
 }
 
@@ -382,7 +484,7 @@ void rc_SaveMetaClear(const char *Name)
 {
     int Index;
 
-    if (!NameOk(Name)) return;
+    if (!NameOk(Name) || IsReserved(Name)) return;
     Index = FindMeta(Name);
     if (Index >= 0) RemoveMeta(Index);
 }
@@ -392,7 +494,7 @@ bool rc_SaveCommit(void)
     char Name[STORAGE_CHARS + 1];
     int Length, i;
 
-    if (OpenState != RC_SAVE_NEW && OpenState != RC_SAVE_LOADED) return false;
+    if (!Writable()) return false;
 
     /* The key is checked against what is stored now, not only at the open:
      * something else may have written the save since. */
@@ -410,9 +512,7 @@ bool rc_SaveCommit(void)
     Record[Length] = '\0';
 
     StorageName(OpenId, Name);
-    if (!rc__PlatformSaveWrite(Name, Record, Length, rc__Windowed())) return false;
-    OpenState = RC_SAVE_LOADED;
-    return true;
+    return rc__PlatformSaveWrite(Name, Record, Length);
 }
 
 bool rc_SaveExists(const char *Uuid)

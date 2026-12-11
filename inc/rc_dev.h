@@ -28,12 +28,11 @@
  * 1. QUICK START
  * ---------------------------------------------------------------------------
  *
- *     #define RC_DEBUG            // optional: must come before the include
  *     #include "bios.h"            // the game's header; it includes this one
  *
  *     static const uint8_t Art[16] = { 0xFF,0x00, 0x81,0x7E, 0x81,0x7E, 0x81,0x7E,
  *                                      0x81,0x7E, 0x81,0x7E, 0x81,0x7E, 0xFF,0x00 };
- *     static int Px = 76;
+ *     static int Px;
  *
  *     static void Frame(void *User) {
  *         (void)User;
@@ -42,33 +41,34 @@
  *         rc_SpriteMove(0, Px, 68);
  *     }
  *
- *     int main(void) {
+ *     void rc_GameStart(void) {       // the BIOS calls this once it has booted
  *         static const int BankSizes[1] = { 16 };
  *         static const rc_Color Colors[3] = {
  *             RC_RGB(31,31,31), RC_RGB(31,0,0), RC_RGB(0,0,0) };
  *
- *         rc_Init("My game");
+ *         Px = 76;
  *         rc_BanksSetup(BankSizes, 1);
  *         rc_BankLoad(0, 0, Art, 1);
  *         rc_SpriteBind(0, 0, 0);
  *         rc_SpritePalette(0, Colors);
  *         rc_SpriteSet(0, Px, 68, 0, RC_SPRITE_PALETTE(0));
- *         rc_Run(Frame, NULL);    // never returns in the browser
- *         return 0;
+ *         rc_Run(Frame, NULL);        // the game takes the frames from here
  *     }
  *
- * A game includes bios/bios.h, the boot sequence's header, in place of this
- * one: its cartridge header says whether the game is a DMG game (section 13), and
- * names its save, the save's key and how much save RAM it has (section 14). See
+ * A game has no main(): the BIOS, in bios/, has it. It starts the console as
+ * the game's cartridge header says, runs the boot sequence, opens the game's
+ * save, and hands over by calling rc_GameStart() (section 4).
+ *
+ * A game includes bios/bios.h in place of this header: its cartridge header
+ * says whether the game is a DMG game (section 13), gives its title, and names
+ * its save, the save's key and how much save RAM it has (section 14). See
  * bios/README.md.
  *
  * To build, run make at the project root. The project's Makefile lists its
  * targets. It compiles src/ with Emscripten (emcc) and writes the page, its
  * .js and its .wasm to build/. Open the page through a local web server
- * (`make host`). A program that uses rc_InitHeadless() can also run under
- * Node.js: `node build/<game>.js`. Programs are compiled as strict C99
- * (-std=c99), where Emscripten's EM_ASM macro is unavailable. Use EM_JS
- * instead if you need it.
+ * (`make host`). Programs are compiled as strict C99 (-std=c99), where
+ * Emscripten's EM_ASM macro is unavailable. Use EM_JS instead if you need it.
  *
  * ---------------------------------------------------------------------------
  * 2. RULES THAT APPLY EVERYWHERE
@@ -158,11 +158,17 @@
 #define RC_BUTTON_COUNT              8
 
 /* Saves (section 14) */
-#define RC_SAVE_SIZE_MIN          4096  /* bytes of save RAM; a size is a power of two */
+#define RC_SAVE_SIZE_MIN          4096  /* bytes of save RAM: 0, or a power of two */
 #define RC_SAVE_SIZE_MAX        131072
 #define RC_SAVE_META_ENTRIES        32  /* metadata entries in a save */
 #define RC_SAVE_META_BYTES        1024  /* their values, all together */
 #define RC_SAVE_NAME_MAX            31  /* characters in an entry's name */
+#define RC_SAVE_RESERVED_ENTRIES     6  /* of those entries, the console's own */
+#define RC_SAVE_RESERVED_BYTES     152  /* of those bytes, kept for the console's */
+#define RC_SAVE_TITLE_MAX           63  /* characters in the console's entries */
+#define RC_SAVE_VERSION_MAX         15
+#define RC_SAVE_COMPANY_MAX         31
+#define RC_SAVE_YEAR_CHARS           4
 
 /* DMG mode (section 13): what a DMG game reaches of the same machine.
  * 384 tiles of data (6 KB) plus two 32x32 maps of tile indexes alone (2 KB)
@@ -204,6 +210,22 @@
  * 4. CONSOLE LIFECYCLE AND THE FRAME
  * ---------------------------------------------------------------------------
  *
+ * Power-on is the BIOS's, not the game's. The BIOS's main() starts the console
+ * with bios__Init() or bios__DmgInit(), as the cartridge header says, and runs
+ * the boot sequence in a frame function of its own. When the boot ends it resets
+ * the console, opens the save (section 14), and hands over by calling the game's
+ * one entry point:
+ *
+ *     void rc_GameStart(void);        // defined by the game, declared in bios.h
+ *
+ * rc_GameStart() is called once, from inside a frame, on a clean console at
+ * frame 0. It sets the console up for the game - tiles, palettes, maps,
+ * sprites, its own variables - and installs the game's frame function with
+ * rc_Run(). From the next frame on the library calls that function, and the
+ * BIOS has no part in the game. A soft reset (bios_Again() in bios.h) runs the
+ * boot sequence again and calls rc_GameStart() again, so give the game's
+ * variables their starting values there rather than where they are declared.
+ *
  * One frame, in rc_Run():
  *   1. The 8 inputs are polled, once.
  *   2. Your frame function runs.
@@ -216,13 +238,6 @@
  * drops the remaining time. While the tab is hidden the browser stops calling
  * it, so the game and its audio pause.
  *
- * rc_Step() does steps 1, 3 and 4 immediately and returns, so a test can drive
- * the console without real time passing. Your code runs between calls:
- *
- *     rc_InputFeed(RC_BTN_A);
- *     rc_Step();
- *     // rc_Pressed(RC_BTN_A) is now true
- *
  * Display: the 160x144 picture is scaled by the largest whole number that fits
  * the window (never a fraction), centered, with black borders. The scale is
  * recalculated when the window is resized. If the window is smaller than
@@ -232,18 +247,11 @@
 /* A function called once per frame by rc_Run(). */
 typedef void (*rc_FrameFn)(void *User);
 
-/* Opens the display and audio output, then resets the console (see rc_Reset).
- * Call once, before anything else. Calling it again only resets the console.
- * Title: browser tab title. NULL means "Roswell Color". */
-void rc_Init(const char *Title);
-
-/* Starts the console with no window, audio device or real input devices, for
- * automated tests. It works in the browser and under Node.js. rc_Step() and
- * every query work normally. rc_Run() returns immediately. Resets the console.
- * May be called repeatedly to start each test from a clean console.
- * The mode is fixed by whichever init runs first: after this call rc_Init() only
- * resets, and if a window is already open this call only resets. */
-void rc_InitHeadless(void);
+/* FIRMWARE. Opens the display and audio output, then resets the console (see
+ * rc_Reset). The BIOS calls it once, before anything else; a game never does.
+ * Calling it again only resets the console. Title: browser tab title. NULL
+ * means "Roswell Color". */
+void bios__Init(const char *Title);
 
 /* Returns every setting to its power-on state:
  *   no banks or tiles; all slots unbound; all palettes black; both maps filled
@@ -257,16 +265,14 @@ void rc_InitHeadless(void);
  * (section 14). */
 void rc_Reset(void);
 
-/* Runs the game loop, calling Frame(User) 60 times per second.
- * In the browser this never returns. Frame must not be NULL.
- * With rc_InitHeadless() it returns immediately without calling Frame. */
+/* Calls Frame(User) 60 times per second. Called from inside a frame - from
+ * rc_GameStart() or from a frame function - it switches to Frame from the next
+ * frame on and returns: that is how a game takes over the frames, and how it
+ * changes frame functions later, say from a title screen to play. Called
+ * outside a frame, which only the BIOS does, it starts the loop, and in the
+ * browser never returns. Does nothing before the console is started, or given
+ * NULL. */
 void rc_Run(rc_FrameFn Frame, void *User);
-
-/* Advances one frame immediately: polls input, composes the picture and mixes
- * 735 audio samples. Ignored when called from inside a frame function. It does
- * not update the visible window, which only rc_Run() does. Read the result with
- * rc_DebugPixel() and rc_DebugAudio(). */
-void rc_Step(void);
 
 /* Number of frames completed since the last reset. */
 uint32_t rc_FrameCount(void);
@@ -754,14 +760,13 @@ struct rc_Music {
  * depends only on the seed, so a seed replays the same run on every machine,
  * browser and build.
  *
- * rc_Reset(), and so rc_Init(), seeds it with RC_SEED_DEFAULT. A test that
- * resets the console gets the same numbers every time it runs.
+ * rc_Reset(), and so the console's start, seeds it with RC_SEED_DEFAULT. A test
+ * that resets the console gets the same numbers every time it runs.
  *
  * For a different game each time, take a seed from the computer clock, once,
- * after rc_Init(). Report it and a player can hand that run back to you:
+ * in rc_GameStart(). Report it and a player can hand that run back to you:
  *
- *     rc_Init("My game");
- *     printf("seed %u\n", (unsigned)rc_SeedFromClock());
+ *     printf("seed %u\n", (unsigned)rc_SeedFromClock());     // in rc_GameStart()
  *     ...
  *     rc_Seed(ReportedSeed);      // replays that run exactly
  *
@@ -848,34 +853,35 @@ int rc_RandomRange(int Lo, int Hi);
  * to decide: it pushes a ramp of four colors, shade 0 first, for the background
  * and one for each sprite palette.
  *
- *     rc_DmgBgColors(s->Bg);              // s: a scheme the console offers
- *     rc_DmgSpriteColors(0, s->Obp0);     // OBP0
- *     rc_DmgSpriteColors(1, s->Obp1);     // OBP1
+ *     bios__DmgBgColors(s->Bg);           // s: a scheme the console offers
+ *     bios__DmgSpriteColors(0, s->Obp0);  // OBP0
+ *     bios__DmgSpriteColors(1, s->Obp1);  // OBP1
  *
  * A reset keeps them, since they are the player's choice and not the game's.
  * Until something pushes a ramp, a DMG game is shown on the DMG's own green
  * screen, which is where it boots.
  *
  * The schemes to choose between are art, not library: an art project holds them
- * and tools/arted.py exports them as ART_DMG_SCHEMES, so a console can offer
+ * and tools/arted.py exports them as ART_DMG_SCHEMES, and the cartridge header
+ * names the table the BIOS offers (BIOS_SCHEMES), so a console can offer
  * whatever set it likes and this header never names one. A scheme that puts
  * black at shade 0 turns a game that clears to shade 0 dark; that is the scheme,
  * not something for the game to work around.
  *
  * What pushes a ramp is the boot sequence, which is source in bios/ that a game
  * builds in rather than part of this library: it shows the console's logo and
- * lets the player hold A + B + C and press Up or Down to pick. See bios/README.md.
+ * lets the player hold A + B + C and press Up or Down to pick. The two calls that
+ * push a ramp are firmware (bios__): a game never makes them. See
+ * bios/README.md.
  *
  * The three palettes hold 10 entries between them (4 + 3 + 3), which is what
  * RC_MAX_SCREEN_COLORS counts. Three different ramps put up to 10 colors on the
  * screen at once; one ramp through all three keeps it to four.
  * ------------------------------------------------------------------------- */
 
-/* Starts the console as a DMG game, otherwise exactly as rc_Init() and
- * rc_InitHeadless() do. In a DMG build those two names come here, so a game
- * calls them as usual and never names these. */
-void rc_DmgInit(const char *Title);
-void rc_DmgInitHeadless(void);
+/* FIRMWARE. Starts the console as a DMG game, otherwise exactly as bios__Init()
+ * does. The BIOS calls it in a DMG build; a game never does. */
+void bios__DmgInit(const char *Title);
 
 /* True once a DMG game has started the console. */
 bool rc_Dmg(void);
@@ -889,37 +895,13 @@ void rc_DmgBgShades(int S0, int S1, int S2, int S3);
  * 0..3. Does nothing outside DMG mode. */
 void rc_DmgSpriteShades(int Palette, int S1, int S2, int S3);
 
-/* Sets the colors the shades stand for: a ramp of 4, shade 0 first, for the
- * background and one for each sprite palette (0 is OBP0, 1 is OBP1). This is the
- * console's to set and the player's to choose, so a reset keeps it; a game that
- * sets it is painting its own console. An art project holds the schemes to pick
- * from. Does nothing outside DMG mode, or given no ramp. */
-void rc_DmgBgColors(const rc_Color Ramp[RC_DMG_SHADES]);
-void rc_DmgSpriteColors(int Palette, const rc_Color Ramp[RC_DMG_SHADES]);
-
-/* Picks the init a build asks for. In a DMG build rc_Init() and
- * rc_InitHeadless() are redirected here. */
-static inline void rc__InitMode(const char *Title)
-{
-#ifdef RC_DMG
-    (rc_DmgInit)(Title);
-#else
-    (rc_Init)(Title);
-#endif
-}
-static inline void rc__InitModeHeadless(void)
-{
-#ifdef RC_DMG
-    (rc_DmgInitHeadless)();
-#else
-    (rc_InitHeadless)();
-#endif
-}
-
-#if defined(RC_DMG) && !defined(RC_DEBUG)
-#define rc_Init(...)        rc__InitMode(__VA_ARGS__)
-#define rc_InitHeadless()   rc__InitModeHeadless()
-#endif
+/* FIRMWARE. Sets the colors the shades stand for: a ramp of 4, shade 0 first,
+ * for the background and one for each sprite palette (0 is OBP0, 1 is OBP1).
+ * This is the console's to set and the player's to choose, so a reset keeps it,
+ * and only the BIOS calls these. An art project holds the schemes to pick from.
+ * Does nothing outside DMG mode, or given no ramp. */
+void bios__DmgBgColors(const rc_Color Ramp[RC_DMG_SHADES]);
+void bios__DmgSpriteColors(int Palette, const rc_Color Ramp[RC_DMG_SHADES]);
 
 
 /* ---------------------------------------------------------------------------
@@ -930,31 +912,27 @@ static inline void rc__InitModeHeadless(void)
  *   - SAVE RAM: a block of bytes the game lays out as it likes, slots and all.
  *     Only the game that owns the save can read it.
  *   - METADATA: named entries that any game can read, for one game to see what
- *     another has done. Names and values are the game's own.
+ *     another has done. Six are the console's own (below); the rest are the
+ *     game's, names and values both.
  *
  * The game declares its save in its cartridge header, bios/bios.h:
  *   - BIOS_GAME_UUID, which names the save. Make one when the game is made
  *     (uuidgen, or Python's uuid.uuid4()) and never change it, or the game loses
- *     its save. It is the save's one required entry, and it is public: another
- *     game reads the metadata by it. bios.h ships with the all-zero UUID, which
- *     rc_SaveOpen() refuses, so a game saves nothing until it has its own.
+ *     its save. It is public: another game reads the metadata by it. bios.h
+ *     ships with the all-zero UUID, which the console refuses, so a game saves
+ *     nothing until it has its own.
  *   - BIOS_GAME_KEY, two bytes that writing the save requires. The first commit
- *     stores it, and from then on only an open with the same key may write the
- *     save.
- *   - BIOS_SAVE_SIZE, the size of save RAM: one of six lines uncommented, a power
- *     of two from 4 KB to 128 KB.
+ *     stores it, and from then on only the same key may write the save.
+ *   - BIOS_SAVE_SIZE, the size of save RAM: one of seven lines uncommented, 0 or
+ *     a power of two from 4 KB to 128 KB.
+ *   - BIOS_GAME_TITLE, BIOS_GAME_VERSION, BIOS_GAME_COMPANY and BIOS_GAME_YEAR,
+ *     which the console writes into the save for catalogs to read.
  *
- *     // bios.h, the cartridge header
- *     #define BIOS_GAME_UUID      "3f2a9c1e-7b4d-4e8a-9c21-5d6e7f809a1b"
- *     #define BIOS_GAME_KEY       0x5A3C
- *     #define BIOS_SAVE_SIZE      8192
+ * The BIOS opens the save before it hands over, so by rc_GameStart() it is
+ * there, as cartridge RAM is:
  *
- *     // main.c, after rc_Init()
  *     typedef struct { uint32_t HiScore; uint8_t Level; } Progress;
- *     Progress *Save;
- *
- *     rc_SaveOpen(BIOS_GAME_UUID, BIOS_GAME_KEY, BIOS_SAVE_SIZE);
- *     Save = rc_SaveData();               // zeros in a new save
+ *     Progress *Save = rc_SaveData();     // zeros in a new save
  *     ...
  *     Save->HiScore = Score;
  *     rc_SaveMetaSet("hiscore", &Save->HiScore, sizeof Save->HiScore);
@@ -964,20 +942,39 @@ static inline void rc__InitModeHeadless(void)
  *     uint32_t Theirs;
  *     if (rc_SaveMetaGet(THEIRUUID, "hiscore", &Theirs, sizeof Theirs) == 4) ...
  *
- * The working copy. rc_SaveOpen() reads the save into a working copy, and the
- * game changes only that. rc_SaveCommit() writes all of it at once, so a save is
- * never left half-written. Opening again, or closing the page, drops what was not
- * committed. A reset keeps the working copy, so the boot sequence's reset can
- * come before or after the open.
+ * The working copy. The open reads the save into a working copy, and the game
+ * changes only that. rc_SaveCommit() writes all of it at once, so a save is
+ * never left half-written. rc_SaveRevert() drops what was not committed, and so
+ * do a soft reset and closing the page. A reset keeps the working copy.
  *
- * Errors. Unlike the rest of the SDK, rc_SaveOpen(), rc_SaveCommit() and
- * rc_SaveMetaSet() report failure, because storage can really refuse: a browser
- * can turn it off, or run out of room for it.
+ * The console's entries. At every hand-over the BIOS stamps six entries into
+ * the save, as printable ASCII text, and commits if the save is new or any of
+ * them changed, so every game that has run shows up in a catalog:
+ *   title          BIOS_GAME_TITLE, up to RC_SAVE_TITLE_MAX characters
+ *   game_id        the save's UUID, 36 characters
+ *   game_version   BIOS_GAME_VERSION, up to RC_SAVE_VERSION_MAX characters
+ *   company        BIOS_GAME_COMPANY, up to RC_SAVE_COMPANY_MAX characters
+ *   platform_code  "RP" for a DMG game, "RPC" for a color game
+ *   year           BIOS_GAME_YEAR, RC_SAVE_YEAR_CHARS characters
+ * Longer text is cut short, and any character outside space..'~' becomes '?'. A
+ * game reads these like any other entry but cannot set or clear them, and they
+ * keep RC_SAVE_RESERVED_ENTRIES entries and RC_SAVE_RESERVED_BYTES bytes of
+ * their own. A save of size 0 holds these six and nothing else: no save RAM and
+ * no entries of the game's.
  *
- * Where saves are kept. After rc_Init(), in the browser's local storage, one item
- * named rc.save.<uuid> per game, shared by every game served from the same site.
- * Before rc_Init(), and after rc_InitHeadless(), in memory for as long as the
- * program runs, so a test never touches a player's saves.
+ * Errors. Unlike the rest of the SDK, rc_SaveCommit() and rc_SaveMetaSet()
+ * report failure, because storage can really refuse: a browser can turn it off,
+ * or run out of room for it. rc_SaveState() says what the open found.
+ *
+ * Where saves are kept. In the browser's local storage, one item named
+ * rc.save.<uuid> per game, shared by every game served from the same site. Each
+ * is text, one field to a line, which a catalog outside the console can read:
+ *
+ *     RCSAVE 1
+ *     id <the UUID, lowercase>
+ *     key <the key, 4 hex digits>
+ *     data <save RAM, base64>
+ *     meta <name> <the value, base64>     (one line per entry)
  *
  * What the key does not do. It stops one game writing over another's save
  * through these calls, by mistake or with a copied UUID. It is not security:
@@ -986,44 +983,64 @@ static inline void rc__InitModeHeadless(void)
  *
  * Metadata names are 1..RC_SAVE_NAME_MAX characters of a-z, 0-9, '_' and '-'. A
  * save holds up to RC_SAVE_META_ENTRIES entries, whose values add up to at most
- * RC_SAVE_META_BYTES.
+ * RC_SAVE_META_BYTES, the console's included.
  * ------------------------------------------------------------------------- */
 
-/* What rc_SaveOpen() found. */
+/* What the open found. */
 enum {
     RC_SAVE_NEW = 0,    /* no save yet: save RAM is zeros, there is no metadata */
     RC_SAVE_LOADED,     /* the save was read into the working copy */
     RC_SAVE_LOCKED,     /* the save has another key: nothing was read, commits fail */
     RC_SAVE_DAMAGED,    /* the save can't be read: nothing was read, commits fail */
-    RC_SAVE_BAD_ID      /* Uuid is not a UUID: commits fail */
+    RC_SAVE_BAD_ID,     /* the UUID is not one: commits fail */
+    RC_SAVE_NOT_OPEN    /* nothing is open yet */
 };
 
-/* Opens the game's save and reads it into the working copy, dropping whatever
- * was open before. Uuid is the 36-character form, in any case; the all-zero UUID
- * is not one. Size is the size of save RAM: a size that is not one of the powers
- * of two from RC_SAVE_SIZE_MIN to RC_SAVE_SIZE_MAX counts as the next one up, or
- * as the largest. A save kept at another size keeps what fits of its save RAM,
- * and the rest starts as zeros. Returns an RC_SAVE_ value. */
-int rc_SaveOpen(const char *Uuid, uint16_t Key, int Size);
+/* FIRMWARE. Opens the game's save and reads it into the working copy, dropping
+ * whatever was open before. The BIOS calls it at every hand-over with the
+ * cartridge header's values; a game never does. Uuid is the 36-character form,
+ * in any case; the all-zero UUID is not one. Size is the size of save RAM: 0, or
+ * a power of two from RC_SAVE_SIZE_MIN to RC_SAVE_SIZE_MAX, and any other size
+ * counts as the next one up, or as the largest. A save kept at another size
+ * keeps what fits of its save RAM, and the rest starts as zeros. Returns an
+ * RC_SAVE_ value. */
+int bios__SaveOpen(const char *Uuid, uint16_t Key, int Size);
+
+/* FIRMWARE. Writes the console's six entries into the working copy (see above).
+ * True if the save is new or any entry changed, and so needs a commit. Does
+ * nothing, and returns false, unless the save could be written. The BIOS calls
+ * it at every hand-over; a game never does. */
+bool bios__SaveStamp(const char *Title, const char *Version, const char *Company,
+                     const char *Year);
+
+/* What the open found: an RC_SAVE_ value. It stays as it was after a commit,
+ * so a game can tell its first run from the rest. */
+int rc_SaveState(void);
 
 /* The working copy's save RAM: rc_SaveSize() bytes, zeros until something is
  * read or written. Never NULL. */
 void *rc_SaveData(void);
 
-/* The size of save RAM, or 0 before the first rc_SaveOpen(). */
+/* The size of save RAM: BIOS_SAVE_SIZE, which may be 0. */
 int rc_SaveSize(void);
 
-/* Sets a metadata entry in the working copy to Size bytes of Data, replacing an
- * entry of the same name. Size 0 is an entry with no bytes. False, changing
- * nothing, before the first rc_SaveOpen(), for a name that is not legal, or when
- * it does not fit. */
+/* Throws away the working copy's changes since the last commit, reading the
+ * save back as it is stored. */
+void rc_SaveRevert(void);
+
+/* Sets one of the game's metadata entries in the working copy to Size bytes of
+ * Data, replacing an entry of the same name. Size 0 is an entry with no bytes.
+ * False, changing nothing, in a save of size 0, for a name that is not legal or
+ * is one of the console's, or when it does not fit in what the console's
+ * entries leave. */
 bool rc_SaveMetaSet(const char *Name, const void *Data, int Size);
 
-/* Removes a metadata entry from the working copy, if there is one. */
+/* Removes one of the game's metadata entries from the working copy, if there is
+ * one. The console's entries stay. */
 void rc_SaveMetaClear(const char *Name);
 
 /* Writes the working copy as the save, all at once. False, writing nothing, if
- * the open did not return RC_SAVE_NEW or RC_SAVE_LOADED, if the save has since
+ * the open did not find RC_SAVE_NEW or RC_SAVE_LOADED, if the save has since
  * been written with another key, or if storage refused. */
 bool rc_SaveCommit(void);
 
@@ -1040,15 +1057,12 @@ int rc_SaveMetaGet(const char *Uuid, const char *Name, void *Out, int Size);
  * 15. DEBUG
  * ---------------------------------------------------------------------------
  *
- * Turn debug on with one line BEFORE including this header:
- *
- *     #define RC_DEBUG
- *     #include "rc_dev.h"
- *
- * It is checked with #ifdef, so any definition counts, even `#define RC_DEBUG 0`.
- * Passing -DRC_DEBUG to the compiler does the same for every file it compiles;
- * the Makefile adds it when DEBUG is set (`make DEBUG=1`). Rebuild from clean
- * when switching, so no object file is left built the other way.
+ * Turn debug on from the command line, for the whole build: pass -DRC_DEBUG to
+ * the compiler for every file, the BIOS's included, as a game's own Makefile
+ * might when asked for a debug build. It is not set in a source file, because
+ * every file of a game, and the BIOS built in with it, has to agree. It is checked with #ifdef, so any definition
+ * counts, even -DRC_DEBUG=0. Rebuild from clean when switching, so no object
+ * file is left built the other way.
  *
  * With RC_DEBUG:
  *   - Every SDK call with a limit is replaced by a checked version that prints a
@@ -1427,24 +1441,24 @@ static inline void rc__CheckDmgSpriteShades(const char *File, int Line, int p, i
     rc__CheckShade(File, Line, S1); rc__CheckShade(File, Line, S2); rc__CheckShade(File, Line, S3);
     (rc_DmgSpriteShades)(p, S1, S2, S3);
 }
-static inline void rc__CheckDmgBgColors(const char *File, int Line, const rc_Color *Ramp) {
-    RC__DMG_ONLY("rc_DmgBgColors");
-    RC__WARN_IF(!Ramp, "rc_DmgBgColors: no ramp (NULL), so the colors are unchanged");
-    (rc_DmgBgColors)(Ramp);
+static inline void bios__CheckDmgBgColors(const char *File, int Line, const rc_Color *Ramp) {
+    RC__DMG_ONLY("bios__DmgBgColors");
+    RC__WARN_IF(!Ramp, "bios__DmgBgColors: no ramp (NULL), so the colors are unchanged");
+    (bios__DmgBgColors)(Ramp);
 }
-static inline void rc__CheckDmgSpriteColors(const char *File, int Line, int p, const rc_Color *Ramp) {
-    RC__DMG_ONLY("rc_DmgSpriteColors");
+static inline void bios__CheckDmgSpriteColors(const char *File, int Line, int p, const rc_Color *Ramp) {
+    RC__DMG_ONLY("bios__DmgSpriteColors");
     RC__RANGE("sprite palette", p, 0, RC_SPRITE_PALETTES - 1);
-    RC__WARN_IF(!Ramp, "rc_DmgSpriteColors: no ramp (NULL), so the colors are unchanged");
-    (rc_DmgSpriteColors)(p, Ramp);
+    RC__WARN_IF(!Ramp, "bios__DmgSpriteColors: no ramp (NULL), so the colors are unchanged");
+    (bios__DmgSpriteColors)(p, Ramp);
 }
-static inline void rc__CheckInit(const char *Title) { rc__InitMode(Title); rc__DbgEnable(); }
-static inline void rc__CheckInitHeadless(void)      { rc__InitModeHeadless(); rc__DbgEnable(); }
-static inline void rc__CheckReset(void)             { (rc_Reset)(); rc__DbgEnable(); }
+static inline void bios__CheckInit(const char *Title)    { (bios__Init)(Title); rc__DbgEnable(); }
+static inline void bios__CheckDmgInit(const char *Title) { (bios__DmgInit)(Title); rc__DbgEnable(); }
+static inline void rc__CheckReset(void)                  { (rc_Reset)(); rc__DbgEnable(); }
 
 /* These are variadic so that compound literals with commas pass through. */
-#define rc_Init(...)            rc__CheckInit(__VA_ARGS__)
-#define rc_InitHeadless()       rc__CheckInitHeadless()
+#define bios__Init(...)         bios__CheckInit(__VA_ARGS__)
+#define bios__DmgInit(...)      bios__CheckDmgInit(__VA_ARGS__)
 #define rc_Reset()              rc__CheckReset()
 #define rc_BgPalette(...)       rc__CheckBgPalette(__FILE__, __LINE__, __VA_ARGS__)
 #define rc_SpritePalette(...)   rc__CheckSpritePalette(__FILE__, __LINE__, __VA_ARGS__)
@@ -1480,8 +1494,8 @@ static inline void rc__CheckReset(void)             { (rc_Reset)(); rc__DbgEnabl
 #define rc_RandomRange(...)     rc__CheckRandomRange(__FILE__, __LINE__, __VA_ARGS__)
 #define rc_DmgBgShades(...)     rc__CheckDmgBgShades(__FILE__, __LINE__, __VA_ARGS__)
 #define rc_DmgSpriteShades(...) rc__CheckDmgSpriteShades(__FILE__, __LINE__, __VA_ARGS__)
-#define rc_DmgBgColors(...)     rc__CheckDmgBgColors(__FILE__, __LINE__, __VA_ARGS__)
-#define rc_DmgSpriteColors(...) rc__CheckDmgSpriteColors(__FILE__, __LINE__, __VA_ARGS__)
+#define bios__DmgBgColors(...)     bios__CheckDmgBgColors(__FILE__, __LINE__, __VA_ARGS__)
+#define bios__DmgSpriteColors(...) bios__CheckDmgSpriteColors(__FILE__, __LINE__, __VA_ARGS__)
 
 #else /* !RC_DEBUG: the debug API compiles to nothing and reports zeros. */
 

@@ -97,7 +97,7 @@ Palettes, DMG color schemes, fonts, tile sets, sprites, metatiles and scenes, ea
   `check` reports every attribute and tile count the art could not use as a DMG game, and the export writes
   no palettes, since a DMG game names no color (they stay in the project as the editor's preview). What it
   writes instead is `schemes.c`: `ART_DMG_SCHEMES`, the colors each scheme's shades stand for, for the
-  console to push with `rc_DmgBgColors()` and `rc_DmgSpriteColors()`. The library holds none of them.
+  console to push with `bios__DmgBgColors()` and `bios__DmgSpriteColors()`. The library holds none of them.
 - A **scheme** is three ramps of four colors: the background's, sprite palette 0's and sprite palette 1's.
   The first three — **DMG greenscale**, **DMG grayscale** and **DMG inverted** — are the editor's own: every
   DMG project has them, they are in none of its files, and they cannot be renamed, recolored or deleted, so

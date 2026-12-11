@@ -8,7 +8,7 @@
 
 #define WARN_SITES 256
 
-static bool        Windowed, Headless;
+static bool        Windowed;
 static rc_FrameFn  FrameFn;
 static void       *FrameUser;
 static bool        InFrame;
@@ -39,38 +39,26 @@ void rc_Reset(void)
     LastDropped = 0;
 }
 
-void rc_Init(const char *Title)
+void bios__Init(const char *Title)
 {
-    if (!Windowed && !Headless) {
+    if (!Windowed) {
         rc__PlatformInit(Title ? Title : "Roswell Color");
         Windowed = true;
     }
     rc_Reset();
 }
 
-void rc_InitHeadless(void)
-{
-    if (!Windowed) Headless = true;
-    rc_Reset();
-}
-
-/* The same two, for a game built with RC_DMG. The mode is set first so that the
+/* The same, for a game built with RC_DMG. The mode is set first so that the
  * reset inside starts the console with the scheme's shades, not black. */
-void rc_DmgInit(const char *Title)
+void bios__DmgInit(const char *Title)
 {
     rc__DmgModeSet();
-    rc_Init(Title);
-}
-
-void rc_DmgInitHeadless(void)
-{
-    rc__DmgModeSet();
-    rc_InitHeadless();
+    bios__Init(Title);
 }
 
 void rc__FrameBegin(void)
 {
-    rc__InputUpdate((Windowed && !Headless) ? rc__PlatformPoll() : 0);
+    rc__InputUpdate(Windowed ? rc__PlatformPoll() : 0);
 }
 
 static void ReportDropped(void)
@@ -111,24 +99,18 @@ void rc__RunGameFrame(void)
     rc__FrameEnd();
 }
 
+/* Outside a frame it starts the loop, which never returns in the browser. Inside
+ * one it only switches the frame function, from the next frame on: the boot
+ * sequence hands over this way, and a game can change frame functions. */
 void rc_Run(rc_FrameFn Frame, void *User)
 {
-    if (!Frame || !Windowed || InFrame) return;
+    if (!Frame || !Windowed) return;
     FrameFn = Frame;
     FrameUser = User;
-    rc__PlatformRun();
-}
-
-void rc_Step(void)
-{
-    if (InFrame) return;
-    rc__FrameBegin();
-    rc__FrameEnd();
+    if (!InFrame) rc__PlatformRun();
 }
 
 uint32_t rc_FrameCount(void) { return Frames; }
-
-bool rc__Windowed(void) { return Windowed; }
 
 /* --- Debug --------------------------------------------------------------- */
 

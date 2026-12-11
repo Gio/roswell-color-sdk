@@ -25,12 +25,11 @@ The SDK ships with an art editor and an audio editor that export assets straight
 | **Audio** | 4 channels: pulse with sweep, pulse, 32-sample wave, noise. Stereo panning, master volume, 44.1 kHz output |
 | **Music** | Frame-timed event tables, looping, shared with sound effects |
 | **Random** | A seedable PCG generator, seeds taken from the computer clock, unbiased ranges |
-| **Saves** | One save per game, kept in the browser's local storage: 4 KB to 128 KB of save RAM the game lays out itself, and named metadata any other game can read. A UUID names it and a two-byte key guards writing it, and a commit writes it all at once |
+| **Saves** | One save per game, kept in the browser's local storage: none, or 4 KB to 128 KB of save RAM the game lays out itself, and named metadata any other game can read. A UUID names it and a two-byte key guards writing it, and a commit writes it all at once. The console stamps the game's title, version, company and year into every save, so a catalog can list every game that has run |
 | **Controls** | D-pad + A, B, C, Start. Two keyboard layouts and up to 4 gamepads, merged into one controller |
-| **Testing** | Headless mode (browser or Node.js), frame stepping, input feeding, pixel and audio readback. The SDK's own suite runs with `make test` |
 | **DMG mode** | A game marked DMG in its cartridge header (`RC_DMG` in `bios.h`) is held to 384 tiles, one background palette and two sprite palettes, writing shade selectors rather than colors |
 | **Schemes** | What a DMG game's shades look like is the console's to push, a ramp for the background and one for each sprite palette. The schemes to choose from are art: `tools/arted.py` exports them, and the library holds only the DMG's own green screen, where a game is shown until something says otherwise |
-| **Boot sequence** | The console's logo, and the picker a player holds **A + B + C** at to choose a DMG game's scheme. It is source in [`bios/`](bios/README.md) that a game builds in, not part of the library, so a console can ship its own |
+| **BIOS** | The console's firmware: it owns `main()`, starts the console as the game's cartridge header says, shows the logo with the picker a player holds **A + B + C** at to choose a DMG game's scheme, opens the save, and hands over to the game's `rc_GameStart()`. It is source in [`bios/`](bios/README.md) that a game builds in, not part of the library, so a console can ship its own |
 | **Debug** | `RC_DEBUG` build with per-line limit warnings, an on-screen usage panel and inspection functions |
 
 ### Design rules
@@ -43,12 +42,11 @@ The SDK ships with an art editor and an audio editor that export assets straight
 ## Quick start
 
 ```c
-#define RC_DEBUG            // optional: must come before the include
-#include "bios.h"            // the game's header; it includes rc_dev.h
+#include "bios.h"           // the game's header; it includes rc_dev.h
 
 static const uint8_t Art[16] = { 0xFF,0x00, 0x81,0x7E, 0x81,0x7E, 0x81,0x7E,
                                  0x81,0x7E, 0x81,0x7E, 0x81,0x7E, 0xFF,0x00 };
-static int Px = 76;
+static int Px;
 
 static void Frame(void *User) {
     (void)User;
@@ -57,26 +55,28 @@ static void Frame(void *User) {
     rc_SpriteMove(0, Px, 68);
 }
 
-int main(void) {
+void rc_GameStart(void) {   // the BIOS calls this once it has booted
     static const int BankSizes[1] = { 16 };
     static const rc_Color Colors[3] = {
         RC_RGB(31,31,31), RC_RGB(31,0,0), RC_RGB(0,0,0) };
 
-    rc_Init("My game");
+    Px = 76;
     rc_BanksSetup(BankSizes, 1);
     rc_BankLoad(0, 0, Art, 1);
     rc_SpriteBind(0, 0, 0);
     rc_SpritePalette(0, Colors);
     rc_SpriteSet(0, Px, 68, 0, RC_SPRITE_PALETTE(0));
-    rc_Run(Frame, NULL);    // never returns in the browser
-    return 0;
+    rc_Run(Frame, NULL);    // the game takes the frames from here
 }
 ```
 
-A game includes [`bios/bios.h`](bios/README.md) in place of `rc_dev.h`: its cartridge header says whether the game
-is a DMG game, and names its save, the save's key and how much save RAM it has. Link against `librc.a` and `libraylib.web.a` with `emcc`, then open the
-generated page through a local web server.
-Programs that use `rc_InitHeadless()` can also run under Node.js.
+A game has no `main()`: the [BIOS](bios/README.md) has it, and hands over to `rc_GameStart()`. A game
+includes [`bios/bios.h`](bios/README.md) in place of `rc_dev.h`: its cartridge header gives the game's title,
+says whether it is a DMG game, and names its save, the save's key and how much save RAM it has.
+
+Compile the game with `bios/bios.c`, link against `librc.a` and `libraylib.web.a` with `emcc`, then open the
+generated page through a local web server. For a debug build, compile every file with `-DRC_DEBUG`, the
+BIOS's included.
 
 ## Documentation
 
@@ -99,8 +99,8 @@ it. It covers:
 14. Saves
 15. Debug
 
-The editors are documented in [`tools/README.md`](tools/README.md), and the boot sequence a game builds in
-by [`bios/README.md`](bios/README.md).
+The editors are documented in [`tools/README.md`](tools/README.md), and the BIOS a game builds in by
+[`bios/README.md`](bios/README.md).
 
 ## Controls
 
@@ -159,7 +159,7 @@ The first build looks for `lib/raylib/libraylib.web.a`. If it is missing it buil
 | `make rcsdk` | Builds `librc.a` only |
 | `make raylib` | Fetches and builds raylib for the web |
 | `make tools` | Copies the editors into the SDK folder |
-| `make bios` | Copies the boot sequence: `bios.c` into `bios/`, `bios.h` in with the SDK's headers |
+| `make bios` | Copies the BIOS: `bios.c` into `bios/`, `bios.h` in with the SDK's headers |
 | `make test` | Builds and runs the test programs under node |
 | `make dist` | Packs the SDK as `rcsdk-v1.1.0.tar.lz` |
 | `make clean` | Removes intermediate files, keeps raylib |
@@ -213,7 +213,7 @@ rcsdk-v1.1.0/
 | `inc/rc_dev.h` | Public API and reference |
 | `src/` | SDK source: `core.c`, `display.c`, `dmg.c`, `audio.c`, `input.c`, `rng.c`, `save.c`, `platform.c` |
 | `tools/` | Art and audio editors |
-| `bios/` | The boot sequence a game builds in: the logo and the scheme picker ([`bios/README.md`](bios/README.md)) |
+| `bios/` | The BIOS a game builds in: `main()`, the logo and the scheme picker, and the save's open and stamp ([`bios/README.md`](bios/README.md)) |
 | `tests/` | Test programs, run with `make test` ([`tests/README.md`](tests/README.md)) |
 | `vendor/`, `lib/`, `build/` | raylib source, built libraries and intermediate files (generated, not tracked) |
 
