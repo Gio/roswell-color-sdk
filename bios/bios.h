@@ -40,9 +40,18 @@
  * console. See rc_dev.h section 13. */
 // #define RC_DMG
 
+/* The game's save: its name and the key that writes it. Make the UUID once, when
+ * the game is made (uuidgen, or Python's uuid.uuid4()), and never change it, or
+ * the game loses its save. It is public: other games read the save's metadata by
+ * it. The key is the game's own; pick any two bytes. The all-zero UUID here is a
+ * placeholder that rc_SaveOpen() refuses, so a game saves nothing until it is
+ * given its own. See rc_dev.h section 14. */
+#define BIOS_GAME_UUID      "00000000-0000-0000-0000-000000000000"
+#define BIOS_GAME_KEY       0x0000
+
 /* The size of the game's save RAM, in bytes. Leave exactly one line uncommented,
  * and pass it when opening the save:
- * rc_SaveOpen(GAMEUUID, GAMEKEY, BIOS_SAVE_SIZE). See rc_dev.h section 14. */
+ * rc_SaveOpen(BIOS_GAME_UUID, BIOS_GAME_KEY, BIOS_SAVE_SIZE). */
 // #define BIOS_SAVE_SIZE   4096        /*   4 KB */
 #define BIOS_SAVE_SIZE      8192        /*   8 KB */
 // #define BIOS_SAVE_SIZE  16384        /*  16 KB */

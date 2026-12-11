@@ -13,12 +13,17 @@ The source, `bios.c`, lives here; its header is `inc/rcsdk/bios.h`. The whole of
 
 The BIOS is what a game reaches the library through, so `bios.h` is the game's header. Each of the game's
 own files includes it first, in place of `rc_dev.h`, which `bios.h` includes after its **cartridge
-header**: the two lines that say what kind of game this is.
+header**: what kind of game this is, and its save.
 
 | | |
 |---|---|
 | **`RC_DMG`** | Uncomment it for a DMG game. Every file that includes `bios.h` then agrees on the DMG's limits, which is what `rc_dev.h` section 13 asks of every file of a program. It ships commented out: a color game. |
-| **`BIOS_SAVE_SIZE`** | The size of the game's save RAM: uncomment one of the six lines, 4 KB to 128 KB, and pass it to `rc_SaveOpen()`. It ships set to 8 KB. |
+| **`BIOS_GAME_UUID`** | The name of the game's save, made once (`uuidgen`, or Python's `uuid.uuid4()`) and never changed. Other games read the save's metadata by it. It ships as the all-zero UUID, which `rc_SaveOpen()` refuses, so a game saves nothing until it has its own. |
+| **`BIOS_GAME_KEY`** | Two bytes of the game's choosing that writing the save requires. It ships as `0x0000`. |
+| **`BIOS_SAVE_SIZE`** | The size of the game's save RAM: uncomment one of the six lines, 4 KB to 128 KB. It ships set to 8 KB. |
+
+The three save lines go to `rc_SaveOpen(BIOS_GAME_UUID, BIOS_GAME_KEY, BIOS_SAVE_SIZE)`; see `rc_dev.h`
+section 14.
 
 A file that includes `rc_dev.h` before `bios.h` does not compile, so a file cannot end up built as the
 wrong kind of game. The data files the editors write include `rc_dev.h` themselves, which is fine: nothing

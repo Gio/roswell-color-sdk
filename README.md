@@ -74,7 +74,7 @@ int main(void) {
 ```
 
 A game includes [`bios/bios.h`](bios/README.md) in place of `rc_dev.h`: its cartridge header says whether the game
-is a DMG game and how much save RAM it has. Link against `librc.a` and `libraylib.web.a` with `emcc`, then open the
+is a DMG game, and names its save, the save's key and how much save RAM it has. Link against `librc.a` and `libraylib.web.a` with `emcc`, then open the
 generated page through a local web server.
 Programs that use `rc_InitHeadless()` can also run under Node.js.
 

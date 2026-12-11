@@ -58,8 +58,9 @@
  *     }
  *
  * A game includes bios/bios.h, the boot sequence's header, in place of this
- * one: its cartridge header says whether the game is a DMG game (section 13) and
- * how much save RAM it has (section 14). See bios/README.md.
+ * one: its cartridge header says whether the game is a DMG game (section 13), and
+ * names its save, the save's key and how much save RAM it has (section 14). See
+ * bios/README.md.
  *
  * To build, run make at the project root. The project's Makefile lists its
  * targets. It compiles src/ with Emscripten (emcc) and writes the page, its
@@ -931,28 +932,28 @@ static inline void rc__InitModeHeadless(void)
  *   - METADATA: named entries that any game can read, for one game to see what
  *     another has done. Names and values are the game's own.
  *
- * Two things identify a save, and the game defines both, once, in its own
- * header:
- *   - A UUID, which names the save. Make one when the game is made (uuidgen, or
- *     Python's uuid.uuid4()) and never change it, or the game loses its save.
- *     It is the save's one required entry, and it is public: another game reads
- *     the metadata by it.
- *   - A two-byte KEY, which writing the save requires. The first commit stores
- *     it, and from then on only an open with the same key may write the save.
+ * The game declares its save in its cartridge header, bios/bios.h:
+ *   - BIOS_GAME_UUID, which names the save. Make one when the game is made
+ *     (uuidgen, or Python's uuid.uuid4()) and never change it, or the game loses
+ *     its save. It is the save's one required entry, and it is public: another
+ *     game reads the metadata by it. bios.h ships with the all-zero UUID, which
+ *     rc_SaveOpen() refuses, so a game saves nothing until it has its own.
+ *   - BIOS_GAME_KEY, two bytes that writing the save requires. The first commit
+ *     stores it, and from then on only an open with the same key may write the
+ *     save.
+ *   - BIOS_SAVE_SIZE, the size of save RAM: one of six lines uncommented, a power
+ *     of two from 4 KB to 128 KB.
  *
- * The size of save RAM is chosen in the boot sequence's header, bios/bios.h, by
- * uncommenting one of the BIOS_SAVE_SIZE lines: a power of two from 4 KB to
- * 128 KB.
- *
- *     // main.h
- *     #define GAMEUUID "3f2a9c1e-7b4d-4e8a-9c21-5d6e7f809a1b"
- *     #define GAMEKEY  0x5A3C
+ *     // bios.h, the cartridge header
+ *     #define BIOS_GAME_UUID      "3f2a9c1e-7b4d-4e8a-9c21-5d6e7f809a1b"
+ *     #define BIOS_GAME_KEY       0x5A3C
+ *     #define BIOS_SAVE_SIZE      8192
  *
  *     // main.c, after rc_Init()
  *     typedef struct { uint32_t HiScore; uint8_t Level; } Progress;
  *     Progress *Save;
  *
- *     rc_SaveOpen(GAMEUUID, GAMEKEY, BIOS_SAVE_SIZE);
+ *     rc_SaveOpen(BIOS_GAME_UUID, BIOS_GAME_KEY, BIOS_SAVE_SIZE);
  *     Save = rc_SaveData();               // zeros in a new save
  *     ...
  *     Save->HiScore = Score;
