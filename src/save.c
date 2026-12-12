@@ -446,7 +446,7 @@ bool bios__SaveStamp(const char *Title, const char *Version, const char *Company
     Changed |= PutText("game_version", Text, CleanText(Version, RC_SAVE_VERSION_MAX, Text));
     Changed |= PutText("company", Text, CleanText(Company, RC_SAVE_COMPANY_MAX, Text));
     Changed |= PutText("platform_code", Platform, (int)strlen(Platform));
-    Changed |= PutText("year", Text, CleanText(Year, RC_SAVE_YEAR_CHARS, Text));
+    Changed |= PutText("year", Text, CleanText(Year, RC_SAVE_YEAR_MAX, Text));
     return Changed;
 }
 

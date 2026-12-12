@@ -164,11 +164,11 @@
 #define RC_SAVE_META_BYTES        1024  /* their values, all together */
 #define RC_SAVE_NAME_MAX            31  /* characters in an entry's name */
 #define RC_SAVE_RESERVED_ENTRIES     6  /* of those entries, the console's own */
-#define RC_SAVE_RESERVED_BYTES     152  /* of those bytes, kept for the console's */
+#define RC_SAVE_RESERVED_BYTES     156  /* of those bytes, kept for the console's */
 #define RC_SAVE_TITLE_MAX           63  /* characters in the console's entries */
 #define RC_SAVE_VERSION_MAX         15
 #define RC_SAVE_COMPANY_MAX         31
-#define RC_SAVE_YEAR_CHARS           4
+#define RC_SAVE_YEAR_MAX             8
 
 /* DMG mode (section 13): what a DMG game reaches of the same machine.
  * 384 tiles of data (6 KB) plus two 32x32 maps of tile indexes alone (2 KB)
@@ -955,7 +955,7 @@ void bios__DmgSpriteColors(int Palette, const rc_Color Ramp[RC_DMG_SHADES]);
  *   game_version   BIOS_GAME_VERSION, up to RC_SAVE_VERSION_MAX characters
  *   company        BIOS_GAME_COMPANY, up to RC_SAVE_COMPANY_MAX characters
  *   platform_code  "RP" for a DMG game, "RPC" for a color game
- *   year           BIOS_GAME_YEAR, RC_SAVE_YEAR_CHARS characters
+ *   year           BIOS_GAME_YEAR, up to RC_SAVE_YEAR_MAX characters
  * Longer text is cut short, and any character outside space..'~' becomes '?'. A
  * game reads these like any other entry but cannot set or clear them, and they
  * keep RC_SAVE_RESERVED_ENTRIES entries and RC_SAVE_RESERVED_BYTES bytes of

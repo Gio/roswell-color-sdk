@@ -34,7 +34,7 @@ header**: what the game is, what kind of game it is, and its save.
 | **`BIOS_GAME_TITLE`** | The game's title: the browser tab's, and the save's `title` entry. Up to 63 characters. |
 | **`BIOS_GAME_VERSION`** | Up to 15 characters, such as `"1.0"`. |
 | **`BIOS_GAME_COMPANY`** | Up to 31 characters. |
-| **`BIOS_GAME_YEAR`** | Up to 4 characters, such as `"2026"`. |
+| **`BIOS_GAME_YEAR`** | Up to 8 characters, such as `"2026"`. |
 | **`RC_DMG`** | Uncomment it for a DMG game. Every file that includes `bios.h` then agrees on the DMG's limits, which is what `rc_dev.h` section 13 asks of every file of a program. It ships commented out: a color game. |
 | **`BIOS_SCHEMES`**, **`BIOS_SCHEME_COUNT`** | A DMG game's color schemes, which the player picks from: `ART_DMG_SCHEMES` and `ART_DMG_SCHEME_COUNT`, as `tools/arted.py` exports them to `art.h`. `bios.h` then includes `art.h`. The count must be a plain number, as arted writes it, because the BIOS tests it with `#if`. Optional; a color game leaves them out. |
 | **`BIOS_GAME_UUID`** | The name of the game's save, made once (`uuidgen`, or Python's `uuid.uuid4()`) and never changed. Other games read the save's metadata by it. It ships as the all-zero UUID, which the console refuses, so a game saves nothing until it has its own. |

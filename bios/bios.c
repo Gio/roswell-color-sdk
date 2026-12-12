@@ -12,7 +12,7 @@
 typedef char TitleFits  [sizeof BIOS_GAME_TITLE   - 1 <= RC_SAVE_TITLE_MAX   ? 1 : -1];
 typedef char VersionFits[sizeof BIOS_GAME_VERSION - 1 <= RC_SAVE_VERSION_MAX ? 1 : -1];
 typedef char CompanyFits[sizeof BIOS_GAME_COMPANY - 1 <= RC_SAVE_COMPANY_MAX ? 1 : -1];
-typedef char YearFits   [sizeof BIOS_GAME_YEAR    - 1 <= RC_SAVE_YEAR_CHARS  ? 1 : -1];
+typedef char YearFits   [sizeof BIOS_GAME_YEAR    - 1 <= RC_SAVE_YEAR_MAX    ? 1 : -1];
 
 /* The schemes a DMG game's player picks from, if its cartridge header names any. */
 #if defined(RC_DMG) && defined(BIOS_SCHEMES)
@@ -128,7 +128,7 @@ static rc_Color Mix(rc_Color From, rc_Color To, int Level)
 }
 
 /* level 0 is a blank screen, 255 the logo in full. A DMG game writes shade
- * selectors and a color game writes colors; the other call does nothing. */
+ * selectors and a color game writes colors. */
 static void Paint(int Level)
 {
     rc_Color c[RC_BG_PALETTE_COLORS];
@@ -190,6 +190,7 @@ static bool Step(void)
     int Level;
 
     if (Now < 0) {
+        rc_Reset();     /* after bios_Again(), clears what the game left; keeps the player's colors */
         Setup(SCHEME_COUNT > 1);
         Now = 0;
         if (SCHEME_COUNT > 0) Apply(Scheme);

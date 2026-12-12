@@ -37,7 +37,7 @@
 #define BIOS_GAME_TITLE     "My game"           /* up to 63 characters */
 #define BIOS_GAME_VERSION   "1.0"               /* up to 15 */
 #define BIOS_GAME_COMPANY   "My company"        /* up to 31 */
-#define BIOS_GAME_YEAR      "2026"              /* up to 4 */
+#define BIOS_GAME_YEAR      "2026"              /* up to 8 */
 
 /* A DMG game: uncomment to hold the game to the older machine inside the
  * console. See rc_dev.h section 13. */

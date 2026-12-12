@@ -351,7 +351,7 @@ bool test_Save(int Step)
         memset(Text, 'T', 70);                  /* 70 characters, one a tab */
         Text[5] = '\t';
         Text[70] = '\0';
-        CHECK(bios__SaveStamp(Text, "1.2.3.4.5.6.7.8.9", "Big\x7f" "Company Incorporated Limited", "20261"));
+        CHECK(bios__SaveStamp(Text, "1.2.3.4.5.6.7.8.9", "Big\x7f" "Company Incorporated Limited", "2026-12-11"));
         CHECK(rc_SaveCommit());
         n = rc_SaveMetaGet(OTHER, "title", Record, RC_SAVE_META_BYTES);
         CHECK_EQ(n, RC_SAVE_TITLE_MAX);
@@ -359,11 +359,11 @@ bool test_Save(int Step)
         CHECK_EQ(Record[6], 'T');
         CHECK(MetaIs(OTHER, "game_version", "1.2.3.4.5.6.7.8"));            /* 15 */
         CHECK(MetaIs(OTHER, "company", "Big?Company Incorporated Limite"));  /* 31 */
-        CHECK(MetaIs(OTHER, "year", "2026"));
+        CHECK(MetaIs(OTHER, "year", "2026-12-"));                           /* 8 */
         CHECK(MetaIs(OTHER, "game_id", OTHER));     /* lowercase */
         CHECK(MetaIs(OTHER, "platform_code", PLATFORM));
-        CHECK(!bios__SaveStamp(Text, "1.2.3.4.5.6.7.8.9", "Big\x7f" "Company Incorporated Limited", "20261"));
-        CHECK(bios__SaveStamp(Text, "2", "Big\x7f" "Company Incorporated Limited", "20261"));
+        CHECK(!bios__SaveStamp(Text, "1.2.3.4.5.6.7.8.9", "Big\x7f" "Company Incorporated Limited", "2026-12-11"));
+        CHECK(bios__SaveStamp(Text, "2", "Big\x7f" "Company Incorporated Limited", "2026-12-11"));
         CHECK(rc_SaveCommit());
         CHECK(MetaIs(OTHER, "game_version", "2"));
 
@@ -393,11 +393,11 @@ bool test_Save(int Step)
         GROUP("the largest save, full");
         CHECK_EQ(bios__SaveOpen(SPARE, KEY, RC_SAVE_SIZE_MAX), RC_SAVE_NEW);
         for (i = 0; i < RC_SAVE_SIZE_MAX; i++) Data()[i] = (uint8_t)(i * 7 + 3);
-        /* 26 entries that use the game's 872 bytes: 25 of 33 and one of 47. */
+        /* 26 entries that use the game's 868 bytes: 25 of 33 and one of 43. */
         for (i = 0; i < RC_SAVE_META_ENTRIES - RC_SAVE_RESERVED_ENTRIES; i++) {
-            memset(Text, 'a' + i, 47);
+            memset(Text, 'a' + i, 43);
             snprintf(Name, sizeof Name, "entry-%02d", i);
-            CHECK(rc_SaveMetaSet(Name, Text, i == 0 ? 47 : 33));
+            CHECK(rc_SaveMetaSet(Name, Text, i == 0 ? 43 : 33));
         }
         CHECK(bios__SaveStamp(BIOS_GAME_TITLE, BIOS_GAME_VERSION, BIOS_GAME_COMPANY, BIOS_GAME_YEAR));
         CHECK(rc_SaveCommit());
@@ -406,7 +406,7 @@ bool test_Save(int Step)
         n = 0;
         for (i = 0; i < RC_SAVE_SIZE_MAX; i++) if (Data()[i] != (uint8_t)(i * 7 + 3)) n++;
         CHECK_EQ(n, 0);
-        CHECK_EQ(rc_SaveMetaGet(SPARE, "entry-00", NULL, 0), 47);
+        CHECK_EQ(rc_SaveMetaGet(SPARE, "entry-00", NULL, 0), 43);
         CHECK_EQ(rc_SaveMetaGet(SPARE, "entry-25", Got, 1), 33);
         CHECK_EQ(Got[0], 'a' + 25);
         CHECK(MetaIs(SPARE, "title", BIOS_GAME_TITLE));
