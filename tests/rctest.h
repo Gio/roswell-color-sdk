@@ -1,99 +1,129 @@
-/* rctest.h - the test programs' check macros and reporting.
+/* rctest.h - the test framework: a cartridge that checks every library
+ * function against the result rc_dev.h documents.
  *
- * A test program includes this, calls rc_InitHeadless(), runs its checks and
- * returns rct_Report(). Each program is built and run on its own, so one
- * failure cannot hide another's output. See tests/README.md.
+ * The test program is a cartridge without the BIOS's boot. rctest.c has main():
+ * it starts the console as the cartridge header says (rpc_bios.h for the color
+ * build, rp_bios.h with -DRCT_DMG for the DMG build), and then runs every suite,
+ * one after the other, from its own frame function. At the end it prints a
+ * report, turns the screen green (all passed) or red, and exits with 0 or 1.
  *
- * The tests are built WITHOUT RC_DEBUG, as a released game is, so they exercise
- * the real functions rather than the checked wrappers. That leaves the public
- * rc_Debug* functions reporting zeros, so the checks read the library side
- * (rc__Dbg*) through the macros below. test_debug.c is the one program built
- * with RC_DEBUG, and it covers the checked layer itself.
+ * A SUITE is a function that the framework calls once per frame with Step 0, 1,
+ * 2 and so on, until it returns false, meaning it has no such step:
+ *
+ *     bool test_Thing(int Step)
+ *     {
+ *         switch (Step) {
+ *         case 0:
+ *             GROUP("what this part checks");
+ *             rc_SpriteSet(0, 0, 0, 0, 0);        // set something up...
+ *             break;
+ *         case 1:
+ *             CHECK_COLOR(rc_DebugPixel(0, 0), RED);  // ...see it a frame later
+ *             break;
+ *         default:
+ *             return false;
+ *         }
+ *         return true;
+ *     }
+ *
+ * Each step runs inside a frame of the console, so the library behaves as it
+ * does for a game. Before a suite's step 0 the framework resets the console, so
+ * every suite starts from power-on at frame 0. A frame's picture and audio are
+ * made after its frame function, and input is polled before it, so what one step
+ * sets up, the next step sees:
+ *   - rc_DebugPixel() and rc_DebugAudio() read the frame before this one.
+ *   - rc_InputFeed() counts from the next frame's poll.
+ *   - rc_FrameCount() is the number of frames completed, so 0 at step 0.
+ *
+ * The program is built with RC_DEBUG, so the rc_Debug* functions return real
+ * data, and calls the suites make out of range on purpose print warnings.
  */
-
 #ifndef RCTEST_H
 #define RCTEST_H
+
+#ifdef RCT_DMG
+#include "rp_bios.h"
+#else
+#include "rpc_bios.h"
+#endif
+
+#ifndef RC_DEBUG
+#error "The tests read the console through the rc_Debug* functions: build with -DRC_DEBUG."
+#endif
 
 #include <stdio.h>
 #include <string.h>
 
-#include "rc_dev.h"
+/* --- Suites -------------------------------------------------------------- */
 
-/* Readback, whether or not this program was built with RC_DEBUG. */
-#define PIXEL(x, y)         rc__DbgPixel((x), (y))
-#define USAGE(Out)          rc__DbgUsage(&(Out))
-#define LINE_INFO(l, Out)   rc__DbgLine((l), &(Out))
-#define CHANNEL(Ch, Out)    rc__DbgChannel((Ch), &(Out))
-#define INPUT_INFO(Out)     rc__DbgInput(&(Out))
-#define DROPPED(List)       rc__DbgDropped(List)
-#define DROPPED_LINES(s)    rc__DbgSpriteDroppedLines(s)
-#define AUDIO()             rc__DbgAudio()
+/* One step of a suite; false when there is no such step. */
+typedef bool (*rct_SuiteFn)(int Step);
 
-static int rct_Checks, rct_Fails;
+bool test_Dmg(int Step);            /* test_dmg.c */
+bool test_Core(int Step);           /* test_core.c */
+bool test_Rng(int Step);            /* test_rng.c */
+bool test_Tiles(int Step);          /* test_tiles.c */
+bool test_Map(int Step);            /* test_map.c */
+bool test_Sprites(int Step);        /* test_sprites.c */
+bool test_Audio(int Step);          /* test_audio.c */
+bool test_Music(int Step);          /* test_music.c */
+bool test_Input(int Step);          /* test_input.c */
+bool test_Save(int Step);           /* test_save.c */
+bool test_Debug(int Step);          /* test_debug.c */
 
-static inline void rct_Group(const char *Name)
-{
-    printf("-- %s\n", Name);
-}
+/* The framework's frame function. A suite that installs a frame function of its
+ * own with rc_Run() hands the frames back with rc_Run(rct_Frame, NULL); its
+ * next step runs on the frame after that. */
+void rct_Frame(void *User);
 
-static inline void rct_Check(const char *What, int Pass, const char *File, int Line)
-{
-    rct_Checks++;
-    if (Pass) return;
-    rct_Fails++;
-    printf("FAIL %s:%d: %s\n", File, Line, What);
-}
+/* Runs the suite's next step Frames frames after this one, rather than on the
+ * next frame, for whatever takes time: a note's length, an envelope, a song. */
+void rct_NextIn(int Frames);
 
-static inline void rct_Eq(const char *What, long Got, long Want, const char *File, int Line)
-{
-    rct_Checks++;
-    if (Got == Want) return;
-    rct_Fails++;
-    printf("FAIL %s:%d: %s is %ld, expected %ld\n", File, Line, What, Got, Want);
-}
+/* --- Checks -------------------------------------------------------------- */
 
-/* Colors are compared as hex, which is how a test writes them. */
-static inline void rct_EqColor(const char *What, unsigned Got, unsigned Want, const char *File, int Line)
-{
-    rct_Checks++;
-    if (Got == Want) return;
-    rct_Fails++;
-    printf("FAIL %s:%d: %s is 0x%04X, expected 0x%04X\n", File, Line, What, Got, Want);
-}
+/* GROUP names the part of a suite that follows. Each CHECK counts one result
+ * and prints the file, line and values when it fails. */
+#define GROUP(Name)             rct_Group(Name)
+#define CHECK(Cond)             rct_Check((Cond) ? true : false, __FILE__, __LINE__, #Cond)
+#define CHECK_EQ(Got, Want) \
+    rct_CheckEq((long long)(Got), (long long)(Want), __FILE__, __LINE__, #Got " == " #Want)
+#define CHECK_COLOR(Got, Want) \
+    rct_CheckColor((rc_Color)(Got), (rc_Color)(Want), __FILE__, __LINE__, #Got " == " #Want)
 
-static inline int rct_Report(const char *Suite)
-{
-    if (rct_Fails) printf("%s: %d of %d checks FAILED\n", Suite, rct_Fails, rct_Checks);
-    else printf("%s: %d checks passed\n", Suite, rct_Checks);
-    fflush(stdout);
-    return rct_Fails != 0;
-}
+void rct_Group(const char *Name);
+void rct_Check(bool Ok, const char *File, int Line, const char *Text);
+void rct_CheckEq(long long Got, long long Want, const char *File, int Line, const char *Text);
+void rct_CheckColor(rc_Color Got, rc_Color Want, const char *File, int Line, const char *Text);
 
-#define GROUP(Name)       rct_Group(Name)
-#define CHECK(Cond)       rct_Check(#Cond, (Cond) ? 1 : 0, __FILE__, __LINE__)
-#define CHECK_EQ(a, b)    rct_Eq(#a, (long)(a), (long)(b), __FILE__, __LINE__)
-#define CHECK_COLOR(a, b) rct_EqColor(#a, (unsigned)(a), (unsigned)(b), __FILE__, __LINE__)
+/* --- Helpers ------------------------------------------------------------- */
 
-/* --- Tile builders ------------------------------------------------------- */
+/* Fills a tile's 16 bytes: every pixel Value, or every pixel 0 but one at
+ * (x, y). A single dot is what tells a flip or an off-by-one apart. */
+void rct_SolidTile(uint8_t Out[RC_TILE_BYTES], int Value);
+void rct_DotTile(uint8_t Out[RC_TILE_BYTES], int x, int y, int Value);
 
-/* A tile whose every pixel has value 0..3. */
-static inline void rct_SolidTile(uint8_t Out[RC_TILE_BYTES], int Value)
-{
-    int Row;
-    for (Row = 0; Row < RC_TILE_PIXELS; Row++) {
-        Out[Row * 2]     = (uint8_t)((Value & 1) ? 0xFF : 0x00);
-        Out[Row * 2 + 1] = (uint8_t)((Value & 2) ? 0xFF : 0x00);
-    }
-}
+/* A map cell. */
+rc_MapEntry rct_Cell(int Tile, int Attr);
 
-/* A tile with one pixel of value 1..3 at (px, py) and value 0 everywhere else,
- * so a test can tell a flip or an offset apart. */
-static inline void rct_DotTile(uint8_t Out[RC_TILE_BYTES], int Px, int Py, int Value)
-{
-    uint8_t Bit = (uint8_t)(1u << (7 - Px));
-    memset(Out, 0, RC_TILE_BYTES);
-    if (Value & 1) Out[Py * 2]     = Bit;
-    if (Value & 2) Out[Py * 2 + 1] = Bit;
-}
+/* Makes the background's pixel values 0..3 show Colors[0..3], in either build:
+ * background palette 0 in a color game, the background ramp in a DMG game. */
+void rct_BgColors(const rc_Color Colors[RC_BG_PALETTE_COLORS]);
+
+/* Makes sprite pixel values 1..3 of palette 0 or 1 show Colors[0..2], in either
+ * build: a sprite palette in a color game, that palette's ramp in a DMG game. */
+void rct_SpriteColors(int Palette, const rc_Color Colors[RC_SPRITE_PALETTE_COLORS]);
+
+/* The loudest sample, as a magnitude, and the mean of one side (0 left, 1 right)
+ * of the last frame's audio. */
+int rct_Peak(int Side);
+int rct_Mean(int Side);
+
+/* The browser's storage, reached from outside the console the way a catalog
+ * or another program on the site could. Saves are kept as rc.save.<uuid>. */
+void rct_StorageRemove(const char *Uuid);
+void rct_StorageWrite(const char *Uuid, const char *Text);
+int  rct_StorageRead(const char *Uuid, char *Out, int Size);   /* length, or -1 */
+void rct_StorageRefuse(bool Refuse);    /* true: every write fails, as when full */
 
 #endif /* RCTEST_H */

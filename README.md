@@ -139,7 +139,8 @@ py tools/auded.py wav assets <tune> out.wav
 
 - [Emscripten](https://emscripten.org/) (`emcc`, `emar`) on your `PATH`
 - GNU Make, `git`, `tar` and `lzip` (for `make dist`)
-- `node`, for `make test`. Emscripten brings its own; `make test NODE=...` points at another
+- Chromium, for `make test`, which runs the tests in it headless with Emscripten's `emrun`. `make test BROWSER=...`
+  points at another browser
 - Python 3 with tkinter, for the editors
 
 On Windows, run the build from a POSIX shell such as Git Bash or MSYS2.
@@ -155,13 +156,13 @@ The first build looks for `lib/raylib/libraylib.web.a`. If it is missing it buil
 
 | Target | What it does |
 | --- | --- |
-| `make` / `make release` | Full build into `rcsdk-v1.1.0/` |
+| `make` / `make release` | Full build into `rcsdk-v2.0.0/` |
 | `make rcsdk` | Builds `librc.a` only |
 | `make raylib` | Fetches and builds raylib for the web |
 | `make tools` | Copies the editors into the SDK folder |
 | `make bios` | Copies the BIOS: `bios.c` into `bios/`, `bios.h` in with the SDK's headers |
-| `make test` | Builds and runs the test programs under node |
-| `make dist` | Packs the SDK as `rcsdk-v1.1.0.tar.lz` |
+| `make test` | Builds the SDK, then builds the test cartridge both ways and runs it in headless Chromium |
+| `make dist` | Packs the SDK as `rcsdk-v2.0.0.tar.lz` |
 | `make clean` | Removes intermediate files, keeps raylib |
 | `make distclean` | Removes everything built or downloaded |
 
@@ -172,23 +173,29 @@ The first build looks for `lib/raylib/libraylib.web.a`. If it is missing it buil
 ### Tests
 
 ```sh
-make test                         # build and run every test program under node
-node build/test/test_sprites.js   # run just one, after a make test
+make test                         # build the SDK, then build and run the tests in headless Chromium
+make -C tests view                # serve the tests, to watch them in a browser
 ```
 
-Thirteen headless C programs under [`tests/`](tests/README.md) drive the console with `rc_Step()` and check the
-pixels, audio samples, channel state, input state and usage counters against the behaviour `rc_dev.h`
-documents — the clamping and partial-copy rules, the 10-sprites-per-line drop order, sprite priority, the
-opposite-direction input rule, note timing in samples, and the music player's frame timing. Each program
-prints its own tally, and `make test` stops at the first one that fails. Three are built with a flag of
-their own: `test_debug.c` with `RC_DEBUG`, so it can check the warnings and the debug API themselves, and
-`test_dmg.c` and `test_biosdmg.c` with `RC_DMG`. The two bios programs are one source file built both ways,
-as a color game and as a DMG game, and compile `bios/bios.c` in the way a game does.
+The tests are a cartridge: one program under [`tests/`](tests/README.md) that checks every library function
+against the behavior `rc_dev.h` documents. `tests/` is its project folder, as a game's would be, and it
+builds against the SDK release with no test-only code in the library. It is built twice from the same
+sources, as a color game and as a DMG game, each with its own cartridge header (`tests/rpc_bios.h`,
+`tests/rp_bios.h`): copies of `bios.h` that the build checks still match it outside the cartridge header.
+The program skips the BIOS's boot and makes the firmware calls itself.
+
+Eleven suites run one after another inside the console's frames, reading the pixels, audio samples, channel
+state, input state, save storage and usage counters through the `RC_DEBUG` functions: the clamping and
+partial-copy rules, the 10-sprites-per-line drop order, sprite priority, the opposite-direction input rule,
+the envelope, sweep and length timing, the music player's frame timing, the save's states and metadata
+budget, and DMG mode. Each build writes its whole report to a log, `build/test/rpc_test.log` and
+`build/test/rp_test.log`, and `make test` prints each suite's tally and every failed check from it. A check
+that fails fails `make test`; both builds run either way.
 
 ### SDK layout
 
 ```
-rcsdk-v1.1.0/
+rcsdk-v2.0.0/
 ├── LICENSE
 ├── inc/
 │   ├── rcsdk/rc_dev.h
@@ -214,7 +221,7 @@ rcsdk-v1.1.0/
 | `src/` | SDK source: `core.c`, `display.c`, `dmg.c`, `audio.c`, `input.c`, `rng.c`, `save.c`, `platform.c` |
 | `tools/` | Art and audio editors |
 | `bios/` | The BIOS a game builds in: `main()`, the logo and the scheme picker, and the save's open and stamp ([`bios/README.md`](bios/README.md)) |
-| `tests/` | Test programs, run with `make test` ([`tests/README.md`](tests/README.md)) |
+| `tests/` | The test cartridge, run with `make test` ([`tests/README.md`](tests/README.md)) |
 | `vendor/`, `lib/`, `build/` | raylib source, built libraries and intermediate files (generated, not tracked) |
 
 ## License

@@ -1,5 +1,5 @@
 /*
- * rc_dev.h - Roswell Color SDK public API (v1.1.0)
+ * rc_dev.h - Roswell Color SDK public API (v2.0.0)
  *
  * Roswell Color is a browser-based fantasy console inspired by the GameBoy Color.
  * It does not emulate hardware: games call the functions below.
@@ -819,9 +819,9 @@ int rc_RandomRange(int Lo, int Hi);
  *
  * bios.h includes this header after it, and each of the game's files includes
  * bios.h first, so every file agrees; files built the two ways would size their
- * arrays differently. (-DRC_DMG in the compiler flags does the same, which is how
- * the SDK's own tests build both kinds of game.) The library is built once and
- * serves both kinds of game, so there is no second archive to link.
+ * arrays differently. (-DRC_DMG in the compiler flags does the same.) The
+ * library is built once and serves both kinds of game, so there is no second
+ * archive to link.
  *
  * What a DMG game gets:
  *   - RC_MAX_TILES and RC_MAX_BANKS 384. Tiles past the 384th do not exist.
