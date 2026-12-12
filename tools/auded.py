@@ -53,9 +53,12 @@ The layout of an audio project (all JSON, one file per thing; the lists in audio
 
 Export: one rc_Music per song and per sound effect (rc_dev.h section 11), and a small driver that plays
 a song and sound effects together: a sound effect takes the channels it uses from the song until it ends.
-One C file per thing, the way the source is laid out: music/<name>.c, sounds/<name>.c, waves/<name>.c,
-and audio.c (the AUD_SONGS and AUD_SFXS tables) and audio_driver.c; audio.h, in the include folder,
-declares them all. Instruments are not exported: their settings are in every note that uses them.
+In the C folder one file for each kind of thing, with every thing of that kind in it in the order audio.json
+lists them: waves.c, music.c (the songs), sounds.c (the sound effects), and audio.c (the AUD_SONGS and
+AUD_SFXS tables) and audio_driver.c; audio.h, in the include folder, declares them all. Every file is
+written, even with nothing in it yet, so a build can list them. Files an earlier export wrote in another
+layout (music/, sounds/ and waves/ in the C folder, a file a thing) are removed. Instruments are not
+exported: their settings are in every note that uses them.
 """
 import copy
 import functools
@@ -116,8 +119,7 @@ INDEX = 'audio.json'                                   # the project's root file
 
 
 def default_export(root):
-    """Where a project in root exports to when its audio.json does not say: data/audio beside root, so the C goes
-    to data/audio/music, data/audio/sounds, data/audio/waves and data/audio itself."""
+    """Where a project in root exports to when its audio.json does not say: data/audio beside root."""
     return Path(root).parent / 'data' / 'audio'
 
 
@@ -908,18 +910,23 @@ def tune_c(proj, kind, t):
     return '\n'.join(out) + '\n'
 
 
+# The C files of an export, one for each kind of thing, in the order they are written, and what each holds.
+# audio_driver.c, the same in every export, comes after them.
+EXPORT_FILES = (('waves.c', 'the waves.'), ('music.c', 'the songs.'), ('sounds.c', 'the sound effects.'),
+                ('audio.c', 'the tables of the songs and sound effects.'))
+
+
 def export_files(proj, src='audio'):
-    """The export: ({file path in the export folder: text}, the text of audio.h). One file per song
-    (music/), sound effect (sounds/) and wave (waves/), and audio.c (the tables) and audio_driver.c;
-    audio.h goes in the include folder."""
-    files = {}
+    """The export: ({file path in the export folder: text}, the text of audio.h). One file for each kind of
+    thing, with every thing of that kind in it in the order audio.json lists them: waves.c, music.c and
+    sounds.c, then audio.c (the tables) and audio_driver.c; audio.h goes in the include folder."""
     h = [AUDIO_H_TOP % (GENERATED, src)]
-    h.append('/* Waves: 32 samples of 4 bits, high nibble first (waves/<name>.c). */')
+    h.append('/* Waves: 32 samples of 4 bits, high nibble first (waves.c). */')
     h += ['extern const uint8_t AUD_WAVE_%s[RC_WAVE_BYTES];' % cid(w['name']) for w in proj.waves]
-    for kind, tunes, word, folder in (('song', proj.songs, 'SONG', MUSIC_DIR), ('sfx', proj.sfx, 'SFX', SOUNDS_DIR)):
+    for kind, tunes, word, name in (('song', proj.songs, 'SONG', 'music.c'), ('sfx', proj.sfx, 'SFX', 'sounds.c')):
         h.append('')
-        h.append('/* %s (%s/<name>.c), in the order of %s (a list of %d). */' % (
-            'Songs' if kind == 'song' else 'Sound effects', folder, 'AUD_%sS' % word, len(tunes)))
+        h.append('/* %s (%s), in the order of %s (a list of %d). */' % (
+            'Songs' if kind == 'song' else 'Sound effects', name, 'AUD_%sS' % word, len(tunes)))
         h.append('#define AUD_%s_COUNT %d' % (word, len(tunes)))
         h += ['extern const rc_Music AUD_%s_%s;' % (word, cid(t['name'])) for t in tunes]
         h.append('extern const rc_Music *const AUD_%sS[%s];%s' % (
@@ -928,25 +935,35 @@ def export_files(proj, src='audio'):
     h.append('#endif')
     header = '\n'.join(h) + '\n'
 
-    def top(rel):
-        return '/* %s from %s/%s - do not edit. */\n#include "audio.h"\n\n' % (GENERATED, src, rel)
+    parts = {}      # file -> what goes in it, one chunk for each thing
+
+    def put(name, rel, chunk):
+        """Adds a thing's chunk to a file, opened by the source file it came from."""
+        parts.setdefault(name, []).append('/* %s/%s */\n' % (src, rel) + chunk)
 
     for x in proj.waves:
         b = wave_bytes(wave_samples(x['samples']))
-        files['%s/%s.c' % (WAVES_DIR, x['name'])] = top('%s/%s.json' % (WAVES_DIR, x['name'])) + \
-            'const uint8_t AUD_WAVE_%s[RC_WAVE_BYTES] = { %s };\n' % (cid(x['name']), ', '.join(hx(v) for v in b))
+        put('waves.c', '%s/%s.json' % (WAVES_DIR, x['name']),
+            'const uint8_t AUD_WAVE_%s[RC_WAVE_BYTES] = { %s };\n' % (cid(x['name']), ', '.join(hx(v) for v in b)))
 
-    tables = [top(INDEX).rstrip('\n'), '']
-    for kind, tunes, word, folder in (('song', proj.songs, 'SONG', MUSIC_DIR), ('sfx', proj.sfx, 'SFX', SOUNDS_DIR)):
+    tables = []
+    for kind, tunes, word, name, folder in (('song', proj.songs, 'SONG', 'music.c', MUSIC_DIR),
+                                            ('sfx', proj.sfx, 'SFX', 'sounds.c', SOUNDS_DIR)):
         for t in tunes:
-            files['%s/%s.c' % (folder, t['name'])] = top('%s/%s.json' % (folder, t['name'])) + tune_c(proj, kind, t)
+            put(name, '%s/%s.json' % (folder, t['name']), tune_c(proj, kind, t))
         if tunes:
             tables.append('const rc_Music *const AUD_%sS[AUD_%s_COUNT] = {' % (word, word))
             tables += ['    &AUD_%s_%s,' % (word, cid(t['name'])) for t in tunes]
             tables.append('};')
-        else:
+        else:   # C has no empty arrays
             tables.append('const rc_Music *const AUD_%sS[1] = { 0 };' % word)
-    files['audio.c'] = '\n'.join(tables) + '\n'
+    parts['audio.c'] = ['\n'.join(tables) + '\n']
+
+    files = {}
+    for name, what in EXPORT_FILES:
+        chunks = parts.get(name) or ['/* none yet */\n']
+        files[name] = ('/* %s - %s\n * %s from %s/. Do not edit: change it and export again. */\n'
+                       '#include "audio.h"\n\n' % (name, what, GENERATED, src)) + '\n'.join(chunks)
     files['audio_driver.c'] = DRIVER_C % GENERATED
     return files, header
 
@@ -963,8 +980,9 @@ def export(proj, out=None, inc=None):
     written = [n for n, text in files.items() if write_text(out / n, text)]
     if write_text(inc / 'audio.h', header):
         written.append(rel_path(inc / 'audio.h', out))
-    # a thing that was renamed or deleted leaves its old file behind, and so do earlier layouts
-    # (sound.c, sound_driver.c, sound_songs.c, sound_sfx.c, sound_waves.c, sounds/sound.h); only files this tool wrote go
+    # earlier layouts leave files behind: one per thing in music/, sounds/ and waves/ (and sounds/sound.h),
+    # and sound.c, sound_driver.c, sound_songs.c, sound_sfx.c and sound_waves.c; only files this tool wrote go,
+    # and a folder of the old layout goes too once that leaves it empty
     removed, keep = [], (inc / 'audio.h').resolve()
     for sub in ('', MUSIC_DIR, SOUNDS_DIR, WAVES_DIR):
         d = out / sub
@@ -974,6 +992,8 @@ def export(proj, out=None, inc=None):
             if n not in files and f.resolve() != keep and any(m in top for m in (GENERATED,) + OLD_GENERATED):
                 f.unlink()
                 removed.append(n)
+        if sub and d.is_dir() and not any(d.iterdir()):
+            d.rmdir()
     return [], written, removed
 
 
@@ -2967,7 +2987,7 @@ class App:
     def choose_export_dir(self):
         from tkinter import filedialog
         d = self.proj.export_dir()
-        path = filedialog.askdirectory(title='Where Export C writes the C (%s/, %s/, %s/ and the rest)' % (MUSIC_DIR, SOUNDS_DIR, WAVES_DIR), mustexist=False,
+        path = filedialog.askdirectory(title='Where Export C writes the audio', mustexist=False,
                                        initialdir=str(d if d.exists() else self.proj.root))
         if path:
             self.set_export_dir(path)

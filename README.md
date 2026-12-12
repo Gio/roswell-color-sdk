@@ -127,7 +127,7 @@ py tools/arted.py                 # open or create the art project in assets/
 py tools/auded.py                 # open or create the audio project in assets/
 py tools/arted.py new --dmg       # a DMG art project: one slot, no cell attributes, schemes
 py tools/arted.py export          # export art as C to data/art/
-py tools/auded.py export          # export audio as C to data/music/ and data/sounds/
+py tools/auded.py export          # export audio as C to data/audio/
 py tools/auded.py wav assets <tune> out.wav
 ```
 

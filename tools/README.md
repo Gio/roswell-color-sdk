@@ -13,14 +13,14 @@ JSON files (the source), and the editor exports C from them. Python tools need o
 
 By default both projects live in `assets/` at the project root (the folder above `tools/`). Their files have
 different names, so they share the folder. Each thing has its own JSON file. The art export writes one C file for
-each kind of thing, and the audio export one for each song, sound effect and wave, under `data/`. The headers go
+each kind of thing, and so does the audio export, under `data/`. The headers go
 to `inc/`:
 
 | Folder | What is in it |
 | --- | --- |
 | `assets/` | The source. Art: `art.json`, and one file per thing in `palettes/`, `schemes/` (a DMG project's own), `fonts/`, `tiles/`, `sprites/`, `metatiles/` and `scenes/`. Audio: `audio.json`, and one file per thing in `waves/`, `instruments/`, `music/` and `sounds/` |
 | `data/art/` | The art, one file for each kind: `palettes.c`, `fonts.c`, `tiles.c`, `sprites.c`, `metatiles.c`, `scenes.c`, and `art.c` (the `ART_METATILES` and `ART_SCENES` tables). A DMG project writes `schemes.c` (the `ART_DMG_SCHEMES` table) where a color one writes `palettes.c`. `art.h` goes to `inc/` |
-| `data/audio/` | The audio: `music/<name>.c` (a song each), `sounds/<name>.c` (a sound effect each), `waves/<name>.c` (a wave each), `audio.c` (the `AUD_SONGS` and `AUD_SFXS` tables) and `audio_driver.c` (plays a song and sound effects together) |
+| `data/audio/` | The audio, one file for each kind: `waves.c`, `music.c` (the songs), `sounds.c` (the sound effects), `audio.c` (the `AUD_SONGS` and `AUD_SFXS` tables) and `audio_driver.c` (plays a song and sound effects together). `audio.h` goes to `inc/` |
 | `inc/` | The headers: `art.h`, which declares all of the art, and `audio.h`, which declares the music, the sound effects, the waves and the driver |
 
 Instruments are not exported: their settings go into every note that uses them.
@@ -50,7 +50,7 @@ The other commands take the folder too, and default to `assets/` without it:
 **Where the C goes.** Each project remembers its export folder in its `art.json` or `audio.json`
 (`"export"`, relative to the project, so they can move together), and where its header goes in `"include"`
 (`inc` beside its folder; change it in the JSON). A new art project exports to `data/art` beside its folder; a
-new audio project exports to `data/audio` beside its folder, and writes `music/`, `sounds/` and `waves/` in it.
+new audio project exports to `data/audio` beside its folder.
 A C dir given to `new` is used instead. File > Export folder in the editor changes it. A C dir given to
 `export` is used for that run only.
 
