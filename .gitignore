@@ -2,12 +2,11 @@
 /build
 /inc/raylib
 /lib
-/rcsdk-*.*
+/rcsdk-*
 /vendor
 
 # raylib source backup
-/vendor.7z
+/vendor.tlz
 
-# Claude
-/CLAUDE.md
+# random
 /tech.notes

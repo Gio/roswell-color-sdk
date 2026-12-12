@@ -2,7 +2,7 @@
  * a loaded one, the stored record, the working copy, sizes of save RAM, the key,
  * damaged records, metadata names, values and budget, the console's entries,
  * two games' saves, storage that refuses, and the largest save full. See
- * rc_dev.h section 14.
+ * USAGE.md section 15.
  *
  * The suite opens saves with bios__SaveOpen() and stamps them with
  * bios__SaveStamp(), as the BIOS does, and reaches the browser's storage from

@@ -16,7 +16,7 @@
 #    make distclean         cleans all built and imported files
 #
 #  Layout:
-#    bios/                  BIOS (bios.c, README.md)
+#    bios/                  BIOS (bios.c, bios.h)
 #    inc/                   headers (raylib/, rcsdk/)
 #    src/                   SDK source
 #    tests/                 test programs
@@ -38,7 +38,7 @@
 NAME       = rcsdk
 VERSION    = 2
 SUBVERSION = 0
-MINVERSION = 1
+MINVERSION = 2
 DIST_NAME  = $(NAME)-v$(VERSION).$(SUBVERSION).$(MINVERSION)
 
 # Raylib
@@ -46,12 +46,13 @@ RAYLIB_VERSION = 6.0
 
 
 ### §1.2 Utils
-CC   = emcc
-AR   = emar
-TAR  = tar
-ZIP  = lzip
+CC  = emcc
+AR  = emar
+TAR = tar
+ZIP = gzip
+LZ  = lzip
 
-# Flags (tests link emscripten's own GLFW, which libraylib.web.a needs)
+# Flags
 CFLAGS    = -std=c99 -Wall -Wextra -O2
 
 
@@ -111,16 +112,17 @@ $(objDir)/%.o: $(srcDir)/%.c $(srcDir)/internal.h $(incDir)/rc_dev.h $(RAYLIB_HE
 » @mkdir -p $(@D)
 » $(CC) $(CFLAGS) -I$(srcDir) -I$(incDir) -I$(rayINC) -c -o $@ $<
 
+# Raylib import
+$(raySRC):
+» @mkdir -p $(@D)
+» git -c advice.detachedHead=false clone --quiet --depth 1 --branch $(RAYLIB_VERSION) $(RAYLIB_REPO) $@
+
 
 
 ##### §3 Targets #####
 ### §3.1 Cooking
 # Raylib
 .PHONY: raylib
-$(raySRC):
-» @mkdir -p $(@D)
-» git -c advice.detachedHead=false clone --quiet --depth 1 --branch $(RAYLIB_VERSION) $(RAYLIB_REPO) $@
-
 raylib: $(RAYLIB_LIB) $(RAYLIB_HEADER)
 $(RAYLIB_LIB): | $(raySRC)
 » rm -rf $(rayTMP)
@@ -128,24 +130,9 @@ $(RAYLIB_LIB): | $(raySRC)
 » cp -r $(raySRC)/src $(rayTMP)
 » $(MAKE) -C $(rayTMP) PLATFORM=PLATFORM_WEB RAYLIB_LIBTYPE=STATIC RAYLIB_RELEASE_PATH=.
 » cp $(rayTMP)/$(notdir $@) $@
-
 $(RAYLIB_HEADER): | $(raySRC)
 » @mkdir -p $(@D)
 » cp $(raySRC)/src/$(notdir $@) $@
-
-# Art & Audio Tools
-.PHONY: tools
-tools:
-» mkdir -p $(sdkTool)
-» cp -r $(toolDir)/. $(sdkTool)
-
-# BIOS
-.PHONY: bios
-bios:
-» mkdir -p $(sdkBios) $(sdkInc)
-» cp -r $(biosDir)/bios.c $(sdkBios)
-» cp -r $(biosDir)/README.md $(sdkBios)
-» cp -r $(biosDir)/bios.h $(sdkInc)
 
 # Roswell Color SDK library
 .PHONY: rcsdk
@@ -157,6 +144,7 @@ $(TMP_LIB): $(OBJS)
 
 ### §3.2 Tasting
 # Test suite
+# Recursive Make Considered Harmful :(
 .PHONY: test
 test: release
 » $(MAKE) -C tests test
@@ -165,28 +153,32 @@ test: release
 ### §3.3 Serving
 # Release
 .PHONY: release
-release: rcsdk raylib tools bios
-» mkdir -p $(sdkDir)/$(rayLIB) $(sdkDir)/$(rayINC) $(sdkInc) $(sdkLib)
+release: rcsdk raylib
+» mkdir -p $(sdkDir)/$(rayLIB) $(sdkDir)/$(rayINC) $(sdkInc) $(sdkLib) $(sdkTool) $(sdkBios)
 » cp $(TMP_LIB) $(sdkLib)
 » cp $(RAYLIB_LIB) $(sdkDir)/$(rayLIB)
 » cp $(incDir)/rc_dev.h $(sdkInc)
 » cp $(RAYLIB_HEADER) $(sdkDir)/$(rayINC)
-» cp LICENSE $(sdkDir)
+» cp -r $(toolDir)/. $(sdkTool)
+» cp $(biosDir)/bios.c $(sdkBios)
+» cp $(biosDir)/bios.h $(sdkDir)/inc
+» cp LICENSE README.md USAGE.md GUIDE.md $(sdkDir)
 
 # Distribution
 .PHONY: dist
 dist: release
 » $(TAR) -cf $(DIST_NAME).tar $(sdkDir)
 » $(ZIP) -kf $(DIST_NAME).tar
+» $(LZ) -kf $(DIST_NAME).tar
 
 
 ### §3.4 Cleaning
 # Easy clean
 .PHONY: clean
 clean:
-» rm -rf $(objDir) $(testTMP) $(TMP_LIB) $(sdkDir)
+» rm -rf $(tmpDir) $(NAME)-*/
 
 # Full clean (even raylib)
 .PHONY: distclean
-distclean:
-» rm -rf $(tmpDir) $(libDir) $(rayINC) $(venDir) $(sdkDir) $(DIST_NAME).tar $(DIST_NAME).tar.*
+distclean: clean
+» rm -rf $(libDir) $(rayINC) $(venDir) $(NAME)-*.tar*

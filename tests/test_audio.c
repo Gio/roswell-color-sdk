@@ -1,7 +1,7 @@
 /* test_audio.c - the four channels: playing and stopping, clamping, voices that
  * cannot sound, pitch, length, the envelope, the sweep, rc_AudioPeriod, panning,
- * master volume, mixing, Wave RAM and the noise channel. See rc_dev.h
- * section 9. Durations are in samples, 735 to a frame. */
+ * master volume, mixing, Wave RAM and the noise channel. See USAGE.md
+ * section 10. Durations are in samples, 735 to a frame. */
 
 #include "rctest.h"
 

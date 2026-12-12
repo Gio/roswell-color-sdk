@@ -1,7 +1,7 @@
 /* test_debug.c - the RC_DEBUG build itself: warnings counted per occurrence,
  * the checked calls still doing the work, the on-screen panel staying out of
  * the picture, and a reset clearing the counters. The other suites use the
- * rc_Debug* functions throughout. See rc_dev.h section 15.
+ * rc_Debug* functions throughout. See USAGE.md section 16.
  *
  * The warnings this suite prints are what it checks. */
 

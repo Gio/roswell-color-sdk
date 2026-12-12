@@ -1,6 +1,6 @@
 /* test_core.c - the console's lifecycle: the frame counter, rc_Run() changing
  * frame functions, what rc_Reset() returns to power-on, the limits and colors.
- * See rc_dev.h sections 3, 4 and 5. */
+ * See USAGE.md sections 5, 4 and 6. */
 
 #include "rctest.h"
 

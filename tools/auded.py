@@ -35,7 +35,7 @@ The layout of an audio project (all JSON, one file per thing; the lists in audio
                         "sweep_pace" 0..7, "sweep_dir" "up"|"down", "sweep_shift" 0..7 (the sweep works on CH1 only)
                 wave:   "wave" (a wave's name), "level" 100|50|25|0, "length" 0..256
                 noise:  "width" 15|7, "volume", "env_dir", "env_pace", "length" 0..64}
-              These are the console's rc_Voice fields (rc_dev.h section 9). length 0 plays until stopped,
+              These are the console's rc_Voice fields (USAGE.md section 10). length 0 plays until stopped,
               n plays n/256 s; env_pace n changes the volume by 1 every n/64 s; sweep_pace n changes the
               period by period >> sweep_shift every n/128 s.
   speed       frames a row lasts (60 frames = 1 s), 1..60, may have a fraction: row r starts on frame
@@ -51,7 +51,7 @@ The layout of an audio project (all JSON, one file per thing; the lists in audio
                              frequency x 128, the nearest the console has).
               "~C-4"         slide: change the pitch of the note playing without restarting it (CH1..CH3).
 
-Export: one rc_Music per song and per sound effect (rc_dev.h section 11), and a small driver that plays
+Export: one rc_Music per song and per sound effect (USAGE.md section 12), and a small driver that plays
 a song and sound effects together: a sound effect takes the channels it uses from the song until it ends.
 In the C folder one file for each kind of thing, with every thing of that kind in it in the order audio.json
 lists them: waves.c, music.c (the songs), sounds.c (the sound effects), and audio.c (the AUD_SONGS and
@@ -673,7 +673,7 @@ def c_comment(s):
 
 AUDIO_H_TOP = '''/* %s from %s - do not edit; edit the audio and export again.
  *
- * Songs and sound effects are rc_Music (rc_dev.h section 11). Play them with the driver below, which
+ * Songs and sound effects are rc_Music (USAGE.md section 12). Play them with the driver below, which
  * lets a sound effect take the channels it uses from the song until it ends:
  *
  *     aud_MusicPlay(&AUD_SONG_TITLE);   // in a frame function:

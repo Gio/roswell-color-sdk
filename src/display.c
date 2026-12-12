@@ -39,7 +39,7 @@ static uint64_t     ColorsShown;
 
 static int Clamp16(int v) { return v < -32768 ? -32768 : v > 32767 ? 32767 : v; }
 
-/* A DMG game reaches half the machine. See rc_dev.h section 13. */
+/* A DMG game reaches half the machine. See USAGE.md section 14. */
 static int MaxTiles(void)     { return rc_Dmg() ? RC_DMG_MAX_TILES : RC_MAX_TILES; }
 static int MaxBanks(void)     { return rc_Dmg() ? RC_DMG_MAX_BANKS : RC_MAX_BANKS; }
 static int BindSlots(void)    { return rc_Dmg() ? RC_DMG_BIND_SLOTS : RC_BIND_SLOTS; }

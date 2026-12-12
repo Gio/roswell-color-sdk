@@ -9,7 +9,7 @@
 
 #include "rc_dev.h"
 
-/* What this program may reach, which DMG mode narrows (rc_dev.h section 13). */
+/* What this program may reach, which DMG mode narrows (USAGE.md section 14). */
 typedef struct {
     int Tiles, Banks, BindSlots;
     int BgTiles, SpriteTiles;

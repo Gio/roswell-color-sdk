@@ -1,5 +1,5 @@
 /* test_rng.c - the generator: the power-on seed, replaying a seed, clock seeds,
- * bounded draws and an even spread. See rc_dev.h section 12. */
+ * bounded draws and an even spread. See USAGE.md section 13. */
 
 #include "rctest.h"
 

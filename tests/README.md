@@ -1,7 +1,7 @@
 # tests
 
 The library's test framework: a **cartridge** that checks every library function against the result
-[`rc_dev.h`](../inc/rc_dev.h) documents. This folder is its project folder, as a game's would be. It builds
+[`USAGE.md`](../USAGE.md) documents. This folder is its project folder, as a game's would be. It builds
 against the SDK release beside it (`../rcsdk-v*`, which `make release` at the top writes), and it is
 built twice from the same sources: once as a color game and once as a DMG game.
 

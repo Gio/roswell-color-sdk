@@ -1,6 +1,6 @@
 /* test_map.c - the two map layers: setting, reading, filling and loading cells,
  * drawing the background, scrolling, flips, palettes and the second slot, and
- * the window. See rc_dev.h section 7. */
+ * the window. See USAGE.md section 8. */
 
 #include "rctest.h"
 

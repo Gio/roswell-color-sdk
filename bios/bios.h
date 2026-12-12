@@ -1,27 +1,8 @@
-/* bios.h - the Roswell Color firmware: power-on, the boot sequence, and the
- * hand-over to the game.
+/* bios.h - the Roswell Color firmware's header, and the game's cartridge header.
  *
- * The BIOS is the console's own program, built into the game rather than into
- * the library. It has main(). It starts the console as the cartridge header
- * below says, shows the console's logo, lets a DMG game's player pick a color
- * scheme, opens the game's save, and then hands over by calling the game's one
- * entry point:
- *
- *     void rc_GameStart(void)
- *     {
- *         ...set the console up for the game...
- *         rc_Run(Frame, NULL);        // the game's frame function, from the next frame
- *     }
- *
- * rc_GameStart() runs inside a frame, on a clean console at frame 0, with the
- * save open. From then on the game owns every frame; the BIOS does nothing more
- * unless the game calls bios_Again(). See rc_dev.h section 4.
- *
- * The BIOS is what a game reaches the library through, so this is the game's
- * header: each of the game's own files includes it first, in place of rc_dev.h,
- * which it includes after the cartridge header below. The data files the
- * editors write include rc_dev.h themselves; nothing in them differs between a
- * DMG game and a color one.
+ * Each of the game's own files includes this first, in place of rc_dev.h.
+ * USAGE.md describes the cartridge header and the calls below; GUIDE.md has
+ * examples.
  */
 #ifndef BIOS_H
 #define BIOS_H
@@ -40,7 +21,7 @@
 #define BIOS_GAME_YEAR      "2026"              /* up to 8 */
 
 /* A DMG game: uncomment to hold the game to the older machine inside the
- * console. See rc_dev.h section 13. */
+ * console. */
 // #define RC_DMG
 
 /* A DMG game's color schemes, which the player picks from while the logo is up,
@@ -55,7 +36,7 @@
  * the game loses its save. It is public: other games read the save's metadata by
  * it. The key is the game's own; pick any two bytes. The all-zero UUID here is a
  * placeholder that the console refuses, so a game saves nothing until it is
- * given its own. See rc_dev.h section 14. */
+ * given its own. */
 #define BIOS_GAME_UUID      "00000000-0000-0000-0000-000000000000"
 #define BIOS_GAME_KEY       0x0000
 
@@ -83,17 +64,11 @@
 #include "art.h"
 #endif
 
-/* The game's entry point, which the game defines. The BIOS calls it once the
- * boot sequence is over, and again after each bios_Again(). */
+/* The game's entry point, which the game defines. */
 void rc_GameStart(void);
 
-/* The scheme the player left a DMG game on: an index into BIOS_SCHEMES, 0 for a
- * game with none. */
 int bios_Scheme(void);
 
-/* A soft reset. From the next frame the BIOS takes the frames back, runs the
- * boot sequence from the top, opens the save again - which drops what the game
- * had not committed - and calls rc_GameStart() again. */
 void bios_Again(void);
 
 #endif /* BIOS_H */

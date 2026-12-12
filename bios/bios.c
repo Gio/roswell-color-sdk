@@ -1,8 +1,8 @@
 /* bios.c - the Roswell Color firmware: main(), the boot sequence with its logo
  * and a DMG game's scheme picker, and the hand-over to rc_GameStart().
  *
- * This is the console, not the library: it is built into the game, so a game can be
- * handed a different one. See bios/README.md.
+ * It is built into the game: compile it with the game's own files. USAGE.md
+ * describes it, and GUIDE.md how to change it.
  */
 
 #include "bios.h"

@@ -1,6 +1,6 @@
 /* test_tiles.c - the bank layout and the tile pool, loading and clearing tiles,
  * the tile format, binding slots and swapping art by rebinding, and the
- * palettes. See rc_dev.h sections 5, 6 and 11. */
+ * palettes. See USAGE.md sections 6, 7 and 12. */
 
 #include "rctest.h"
 

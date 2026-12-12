@@ -1,7 +1,7 @@
 /* test_sprites.c - the sprite table: setting, moving, hiding, transparency,
  * flips, positions off screen, the overlap order, ten sprites per line, 8x16
  * sprites, priority against the background, palettes and slots, and the colors
- * on screen. See rc_dev.h section 8. */
+ * on screen. See USAGE.md section 9. */
 
 #include "rctest.h"
 

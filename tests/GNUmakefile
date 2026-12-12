@@ -1,7 +1,7 @@
 # Roswell Color SDK tests [GNUmakefile]
 #
 #  The test cartridge: one program that checks every library function against
-#  the result rc_dev.h documents. tests/ is its project folder, as a game's is,
+#  the result USAGE.md documents. tests/ is its project folder, as a game's is,
 #  and it builds against the SDK release next to it, which the top-level
 #  'make release' writes. It is built twice from the same sources: as a color
 #  game (rpc_bios.h) and as a DMG game (rp_bios.h).
@@ -89,9 +89,9 @@ $(DMG): $(SOURCES) $(HEADERS) $(LIBS) $(outDir)/rp_bios.ok
 # header block filled in. Everything outside that block must still match.
 HEADER_BLOCK = /^\/\* --- The cartridge header/,/^\/\* -* \*\/$$/d
 
-$(outDir)/%_bios.ok: %_bios.h $(SDK)/inc/rcsdk/bios.h
+$(outDir)/%_bios.ok: %_bios.h $(SDK)/inc/bios.h
 > @mkdir -p $(@D)
-> @sed '$(HEADER_BLOCK)' $(SDK)/inc/rcsdk/bios.h > $(@:.ok=.sdk)
+> @sed '$(HEADER_BLOCK)' $(SDK)/inc/bios.h > $(@:.ok=.sdk)
 > @sed '$(HEADER_BLOCK)' $< > $(@:.ok=.copy)
 > @if ! cmp -s $(@:.ok=.sdk) $(@:.ok=.copy); then \
 >     echo "$<: differs from the SDK's bios.h outside the cartridge header:"; \

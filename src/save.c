@@ -1,5 +1,5 @@
 /* save.c - the game's save: a block of save RAM and named metadata, kept under
- * the game's UUID and written only with the game's key. See rc_dev.h section 14.
+ * the game's UUID and written only with the game's key. See USAGE.md section 15.
  *
  * A save is stored as one item of text, one field to a line:
  *

@@ -1,6 +1,6 @@
 /* test_music.c - the music player: each event on its frame, looping and ending,
  * sharing the channels with sound effects, replacing a song, the wave event,
- * and a song without events. See rc_dev.h sections 9 and 11.
+ * and a song without events. See USAGE.md sections 10 and 12.
  *
  * Music advances once per frame, after the frame function, so a song started in
  * one step has its frame f done by the step f + 1 frames later. */

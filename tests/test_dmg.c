@@ -1,7 +1,7 @@
 /* test_dmg.c - DMG mode: shades and the ramps the console pushes, the green
  * screen before any ramp, what a reset keeps, the missing attribute byte and
- * second slot. In the color build, that the DMG calls do nothing. See rc_dev.h
- * section 13; the smaller limits are checked in test_core.c and test_tiles.c. */
+ * second slot. In the color build, that the DMG calls do nothing. See USAGE.md
+ * section 14; the smaller limits are checked in test_core.c and test_tiles.c. */
 
 #include "rctest.h"
 

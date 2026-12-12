@@ -1,5 +1,5 @@
 /* rctest.h - the test framework: a cartridge that checks every library
- * function against the result rc_dev.h documents.
+ * function against the result USAGE.md documents.
  *
  * The test program is a cartridge without the BIOS's boot. rctest.c has main():
  * it starts the console as the cartridge header says (rpc_bios.h for the color

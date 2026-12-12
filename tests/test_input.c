@@ -1,5 +1,5 @@
 /* test_input.c - held, pressed and released, masks, the input feed, and the
- * rule for opposite directions in each of its cases. See rc_dev.h section 10.
+ * rule for opposite directions in each of its cases. See USAGE.md section 11.
  *
  * Input comes from rc_InputFeed(), which counts from the next frame's poll, so
  * what a step feeds, the next step reads. With the feed off the inputs are the
