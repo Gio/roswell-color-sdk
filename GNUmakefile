@@ -112,10 +112,23 @@ $(objDir)/%.o: $(srcDir)/%.c $(srcDir)/internal.h $(incDir)/rc_dev.h $(RAYLIB_HE
 » @mkdir -p $(@D)
 » $(CC) $(CFLAGS) -I$(srcDir) -I$(incDir) -I$(rayINC) -c -o $@ $<
 
-# Raylib import
+# Raylib import..
 $(raySRC):
 » @mkdir -p $(@D)
 » git -c advice.detachedHead=false clone --quiet --depth 1 --branch $(RAYLIB_VERSION) $(RAYLIB_REPO) $@
+
+# ..if and only if header/library are missing
+ifeq ($(wildcard $(RAYLIB_LIB)),)
+$(RAYLIB_LIB): | $(raySRC)
+endif
+ifeq ($(wildcard $(RAYLIB_HEADER)),)
+$(RAYLIB_HEADER): | $(raySRC)
+endif
+
+# Just a quick copy
+$(RAYLIB_HEADER):
+» @mkdir -p $(@D)
+» cp $(raySRC)/src/$(notdir $@) $@
 
 
 
@@ -124,15 +137,12 @@ $(raySRC):
 # Raylib
 .PHONY: raylib
 raylib: $(RAYLIB_LIB) $(RAYLIB_HEADER)
-$(RAYLIB_LIB): | $(raySRC)
+$(RAYLIB_LIB):
 » rm -rf $(rayTMP)
 » @mkdir -p $(tmpDir) $(@D)
 » cp -r $(raySRC)/src $(rayTMP)
 » $(MAKE) -C $(rayTMP) PLATFORM=PLATFORM_WEB RAYLIB_LIBTYPE=STATIC RAYLIB_RELEASE_PATH=.
 » cp $(rayTMP)/$(notdir $@) $@
-$(RAYLIB_HEADER): | $(raySRC)
-» @mkdir -p $(@D)
-» cp $(raySRC)/src/$(notdir $@) $@
 
 # Roswell Color SDK library
 .PHONY: rcsdk
@@ -159,7 +169,7 @@ release: rcsdk raylib
 » cp $(RAYLIB_LIB) $(sdkDir)/$(rayLIB)
 » cp $(incDir)/rc_dev.h $(sdkInc)
 » cp $(RAYLIB_HEADER) $(sdkDir)/$(rayINC)
-» cp -r $(toolDir)/. $(sdkTool)
+» cp -r $(toolDir)/*.* $(sdkTool)
 » cp $(biosDir)/bios.c $(sdkBios)
 » cp $(biosDir)/bios.h $(sdkDir)/inc
 » cp LICENSE README.md USAGE.md GUIDE.md $(sdkDir)

@@ -264,7 +264,7 @@ static void Present(bool NewPicture)
  * a character. Saves live in the browser's local storage, where an error
  * (storage turned off, or full) reads as no save and refuses a write. */
 EM_JS(int, rc_JsSaveRead, (const char *Name, char *Out, int Size), {
-    var key = '', text, i;
+    var key = "", text, i;
     for (i = Name; HEAPU8[i]; i++) key += String.fromCharCode(HEAPU8[i]);
     try {
         text = window.localStorage.getItem(key);
@@ -280,7 +280,7 @@ EM_JS(int, rc_JsSaveRead, (const char *Name, char *Out, int Size), {
 })
 
 EM_JS(int, rc_JsSaveWrite, (const char *Name, const char *Text, int Length), {
-    var key = '', text = '', i;
+    var key = "", text = "", i;
     for (i = Name; HEAPU8[i]; i++) key += String.fromCharCode(HEAPU8[i]);
     for (i = 0; i < Length; i += 8192)
         text += String.fromCharCode.apply(null, HEAPU8.subarray(Text + i, Text + Math.min(i + 8192, Length)));

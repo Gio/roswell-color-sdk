@@ -1,68 +1,151 @@
-# Roswell Color SDK
+# Roswell Color Software Development Kit
 
-Material from the old `README.md`, `bios/README.md`, `rc_dev.h`, `bios.h` and `bios.c` that is neither
-configuration reference ([`USAGE.md`](USAGE.md)) nor example guide ([`GUIDE.md`](GUIDE.md)).
+**For the Roswell Pod Color Escape System**
 
-## Overview
+ZENTEC INDUSTRIAL GROUP
 
-**Roswell Color** is a fantasy console with similar display, audio, and control limits to the Game Boy Color.
-Games are written in C99 and compiled to WASM with Emscripten.
+---
 
-A game can also be built as a **DMG** game, held to the older machine inside the console: half the video
-memory, one background palette, two sprite palettes, and shades in place of colors, which a color scheme
-turns into real colors.
+## §1.0 Introduction
 
-It is not a proper emulator: there are no registers or memory maps to poke. Games call a small, retained-mode C API
-(`rc_dev.h`) that enforces the hardware's limits and reproduces its quirks: 10 sprites per scanline, 4-color tiles,
-a 4-channel sound chip with sweeps, envelopes and an LFSR noise channel.
+This document introduces the Roswell Color Software Development Kit, hereafter
+called the Kit. It is intended for the programmer who is familiar with the C
+programming language and who is to write programs for the Roswell Pod Color Escape
+System, hereafter called the Unit.
 
-The SDK ships with an art editor and an audio editor that export assets straight to C.
+The cost of a read-only memory (ROM) is fixed at the time it is made, and a
+program that is in error cannot be corrected afterward. The Kit therefore lets the
+programmer write and test a program fully before the program is transferred to
+ROM. It reproduces the display, sound generator, and controls of the Unit on the
+programmer's own computer, and it is subject to the same limits as the Unit. A
+program that observes those limits under the Kit will observe them on the Unit.
 
-From `rc_dev.h`'s heading: "Roswell Color SDK public API (v2.0.0)". Roswell Color is a browser-based fantasy
-console inspired by the GameBoy Color. It does not emulate hardware: games call the SDK's functions.
+The Kit does not simulate the processor of the Unit. The program is compiled for
+the programmer's computer, and it uses the Unit's circuits by calling the
+functions of the Kit's library. The library enforces the Unit's limits and
+reproduces its peculiarities, so the program need not.
 
-## Features
+The procedures for transfer to ROM are outside the scope of this document.
 
-| Area | What you get |
+## §2.0 The Unit
+
+The Roswell Pod Color Escape System is a portable, battery-operated game system.
+Its program is held on a plug-in cartridge, and is executed by a Zentec
+Microdevices α8/K100 microcontroller, which has an 8-bit data bus and a 16-bit
+address bus. Its principal characteristics are as follows.
+
+| Section | Characteristics |
 | --- | --- |
-| **Display** | 160×144 pixels, 60 fps, integer-scaled to the browser window |
-| **Color** | 15-bit RGB, 8 background palettes × 4 colors, 8 sprite palettes × 3 colors (+ transparent), up to 56 colors on screen |
-| **Tiles** | 8×8 tiles at 2 bits per pixel, 768 tiles (12 KB) in banks you lay out yourself, 2 bindable slots per layer group |
-| **Layers** | A scrolling, wrapping 32×32 background and an opaque window, with per-tile palette, flip and priority |
-| **Sprites** | 40 sprites, 8×8 or 8×16, 10 per scanline, with hardware-accurate overlap and priority rules |
-| **Audio** | 4 channels: pulse with sweep, pulse, 32-sample wave, noise. Stereo panning, master volume, 44.1 kHz output |
-| **Music** | Frame-timed event tables, looping, shared with sound effects |
-| **Random** | A seedable PCG generator, seeds taken from the computer clock, unbiased ranges |
-| **Saves** | One save per game, kept in the browser's local storage: none, or 4 KB to 128 KB of save RAM the game lays out itself, and named metadata any other game can read. A UUID names it and a two-byte key guards writing it, and a commit writes it all at once. The console stamps the game's title, version, company and year into every save, so a catalog can list every game that has run |
-| **Controls** | D-pad + A, B, C, Start. Two keyboard layouts and up to 4 gamepads, merged into one controller |
-| **DMG mode** | A game marked DMG in its cartridge header (`RC_DMG` in `bios.h`) is held to 384 tiles, one background palette and two sprite palettes, writing shade selectors rather than colors |
-| **Schemes** | What a DMG game's shades look like is the console's to push, a ramp for the background and one for each sprite palette. The schemes to choose from are art: `tools/arted.py` exports them, and the library holds only the DMG's own green screen, where a game is shown until something says otherwise |
-| **BIOS** | The console's firmware: it owns `main()`, starts the console as the game's cartridge header says, shows the logo with the picker a player holds **A + B + C** at to choose a DMG game's scheme, opens the save, and hands over to the game's `rc_GameStart()`. It is source in `bios/` that a game builds in, not part of the library, so a console can ship its own |
-| **Debug** | `RC_DEBUG` build with per-line limit warnings, an on-screen usage panel and inspection functions |
+| **Display** | 160 by 144 picture elements, refreshed 60 times per second |
+| **Color** | 32,768 colors, of which as many as 56 can be displayed at one time. 8 background palettes of 4 colors each, and 8 object palettes of 3 colors each plus transparent |
+| **Tiles** | Pictures are made from tiles of 8 by 8 picture elements at 2 bits each. The video memory holds 768 tiles (12K bytes), in banks the program arranges itself |
+| **Layers** | A background of 32 by 32 tiles that scrolls and wraps at its edges, and an opaque window over it. Each tile on a layer has its own palette, reflection, and priority |
+| **Objects** | 40 movable objects of 8 by 8 or 8 by 16 picture elements, at most 10 on any one line of the display |
+| **Sound** | 4 channels: a pulse channel with frequency sweep, a second pulse channel, a wave channel of 32 samples, and a noise channel. Stereo output, with each channel assignable to the left, the right, or both |
+| **Controls** | A direction pad and four buttons: A, B, C, and START |
+| **Cartridge RAM** | None, or from 4K to 128K bytes of battery-backed RAM for the program's saved data |
 
-### Design rules
+The Kit's library provides functions for music and for sound effects, which share
+the four channels, and a random number generator which can be started from a given
+seed so that a sequence can be repeated.
 
-- **Retained mode.** Set up tiles, palettes, maps and sprites once, then change only what moves. There is no
-  per-frame draw call.
-- **No error codes.** Like the hardware, calls never fail: out-of-range indexes are ignored, out-of-range values
-  are clamped, and blocks that partly fit are partly copied. A debug build tells you each time it happens.
+### §2.1 The Roswell Pod
 
-## Why the BIOS is not the library
+As the earlier Roswell Pod Portable Escape System, hereafter called the Roswell
+Pod, shares its microcontroller with the Unit, the Unit is capable of running
+programs for that system. A program for the Roswell Pod is held to half the video
+memory (384 tiles), one background palette, and two object palettes, and it writes
+shades rather than colors. The Unit's firmware converts these shades to colors by
+a color scheme which the user selects.
 
-The BIOS is the console's own program, built into the game rather than into the library, so a game can be
-handed a different one. The library is mechanism without policy; the logo, the picker, which schemes are
-offered and how the save is opened are the console's choices, and live in the BIOS a game builds in.
+The Kit builds programs for either system. Its headers call a Roswell Pod program
+a DMG program.
 
-## License
+## §3.0 Contents of the Kit
 
-Roswell Color is released under the [MIT License](LICENSE). raylib, which the SDK builds and bundles, is
-distributed under its own [zlib/libpng license](https://github.com/raysan5/raylib/blob/master/LICENSE).
+| Item | Description |
+| --- | --- |
+| `inc/rcsdk/rc_dev.h` | The header of the Kit's library, which declares every function the program may call |
+| `lib/rcsdk/librc.a` | The Kit's library |
+| `inc/bios.h` | The firmware's header, which also serves as the program's cartridge header |
+| `bios/bios.c` | The source of the Unit's firmware |
+| `tools/` | The art editor and the audio editor |
+| `USAGE.md` | The reference manual |
+| `GUIDE.md` | The programming guide |
 
-## Acknowledgements
+The art editor prepares tiles, palettes, maps, and the color schemes of Roswell
+Pod programs. The audio editor prepares music and sound effects. Each writes C
+source which is compiled into the program directly.
+
+## §4.0 Principles of Operation
+
+The programmer should observe the following before reading further.
+
+**The program does not draw the display.** It places tiles, palettes, maps, and
+objects in the video memory, and the display circuits draw them 60 times each
+second. Nothing changes until the program changes it, and only that which moves
+need be written again.
+
+**No function returns an error.** The circuits of the Unit do not refuse a
+request, and neither does the Kit. An index out of range is ignored. A value out
+of range is limited to the nearest legal value. A block which only partly fits is
+partly copied. The cartridge RAM is the one exception, since its storage can fail;
+its functions report failure.
+
+**The program does not begin at `main()`.** The firmware begins at power-on. It
+displays the Zentec wordmark, prepares the Unit as the cartridge header directs,
+and opens the cartridge RAM. It then calls `rc_GameStart()`, which the program
+defines. While the wordmark is displayed, the user can hold A, B, and C together
+to select the color scheme of a Roswell Pod program.
+
+The firmware is supplied as source and is compiled with the program, as it is not
+a part of the library. The programmer may therefore read what the Unit does before
+the program begins, and may test a program under a revised firmware without change
+to the library.
+
+## §5.0 Testing a Program
+
+The Kit can be built for diagnosis by defining `RC_DEBUG`. The diagnostic build
+reports each request that was ignored, limited, or partly copied, together with
+the source file and line which made it. It also displays the use of the Unit's
+resources on the screen, and provides functions to inspect the state of the
+display, the sound generator, and the cartridge RAM.
+
+A program should be tested under the diagnostic build before it is considered for
+transfer to ROM.
+
+## §6.0 Further Reading
+
+[`USAGE.md`](USAGE.md) is the reference manual. It describes every function,
+limit, and data format of the Kit, and the procedure for building the Kit itself.
+
+[`GUIDE.md`](GUIDE.md) is the programming guide. It proceeds by example, from a
+first program through art, music, saved data, and Roswell Pod programs, to the
+preparation of a revised firmware.
+
+---
+
+## §About this project
+
+*This section is outside the fiction.*
+
+**Roswell Color** is a fantasy console similar in presentation to 8-bit portable
+systems of 1989 to 1993, and built using an 8-bit custom microcontroller. Games
+are written in C99 and compiled to WebAssembly with Emscripten, and they run in a
+web browser. A save is kept in the browser's local storage.
+
+It is not an emulator: there are no registers or memory maps to poke. Games call a
+small, retained-mode C API (`rc_dev.h`) that enforces the hardware's limits and
+reproduces its quirks.
+
+### License
+
+Roswell Color is released under the [MIT License](LICENSE). raylib, which the SDK
+builds and bundles, is distributed under its own [zlib/libpng
+license](https://github.com/raysan5/raylib/blob/master/LICENSE).
+
+### Acknowledgements
 
 Built on [raylib](https://www.raylib.com/) by Ramon Santamaria.
 
 Designed for the [Mall of the Future](https://malloffuture.com).
-
-Roswell Color is an independent project. It is not affiliated with or endorsed by Nintendo. Game Boy Color is a
-trademark of Nintendo.
