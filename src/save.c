@@ -1,19 +1,14 @@
-/* save.c - the game's save: a block of save RAM and named metadata, kept under
- * the game's UUID and written only with the game's key. See USAGE.md section 15.
- *
- * A save is stored as one item of text, one field to a line:
+/* save.c - the game's save: save RAM and named metadata, stored under the
+ * game's UUID and written only with its key. The record, one field a line:
  *
  *     RCSAVE 1
- *     id 3f2a9c1e-7b4d-4e8a-9c21-5d6e7f809a1b
- *     key 5a3c
- *     data <the save RAM, base64>
- *     meta title <the entry's value, base64>
- *     meta hiscore <...>
+ *     id <uuid>
+ *     key <4 hex digits>
+ *     data <save RAM, base64>
+ *     meta <name> <value, base64>
  *
- * The BIOS opens it with bios__SaveOpen(), which reads it into the working copy
- * below, and stamps the console's entries into it with bios__SaveStamp(). The game
- * changes the working copy, and rc_SaveCommit() writes the whole of it back at
- * once. */
+ * bios__SaveOpen() reads it into the working copy; rc_SaveCommit() writes the
+ * working copy back. */
 
 #include <stdio.h>
 #include <string.h>
@@ -24,14 +19,11 @@
 #define STORAGE_CHARS  (8 + ID_CHARS)          /* "rc.save." and the id */
 #define BASE64_CHARS(n) (4 * (((n) + 2) / 3))
 
-/* Room for the longest record and its terminating zero: the header lines (64
- * characters with the line breaks), the largest save RAM, and every metadata
- * entry at its longest, with room to spare. */
+/* The longest record and its terminating zero, with room to spare. */
 #define RECORD_MAX (80 + BASE64_CHARS(RC_SAVE_SIZE_MAX) + BASE64_CHARS(RC_SAVE_META_BYTES) + \
                     RC_SAVE_META_ENTRIES * (8 + RC_SAVE_NAME_MAX + 4))
 
-/* The console's own metadata entries: every save has them, the BIOS stamps
- * them, and a game can read them but never set them. */
+/* Reserved entries: stamped by the firmware, read-only to the game. */
 static const char *const RESERVED[RC_SAVE_RESERVED_ENTRIES] = {
     "title", "game_id", "game_version", "company", "platform_code", "year"
 };
@@ -65,8 +57,7 @@ static int HexValue(char c)
     return -1;
 }
 
-/* Copies a UUID in its 36-character form to Out, in lowercase. False if it is
- * not one, or if it is the all-zero UUID. */
+/* Copies a 36-character UUID to Out in lowercase. False if invalid or all zero. */
 static bool ReadId(const char *Uuid, char Out[ID_CHARS + 1])
 {
     bool AllZero = true;
@@ -117,8 +108,7 @@ static bool IsReserved(const char *Name)
     return false;
 }
 
-/* The save sizes are 0 and the powers of two from RC_SAVE_SIZE_MIN to
- * RC_SAVE_SIZE_MAX. Any other size counts as the next one up, or as the largest. */
+/* Rounds up to 0 or a power of two in RC_SAVE_SIZE_MIN..RC_SAVE_SIZE_MAX. */
 static int LegalSize(int Size)
 {
     int Legal = RC_SAVE_SIZE_MIN;
@@ -171,9 +161,8 @@ static int Base64Value(char c)
     return -1;
 }
 
-/* Decodes Chars characters of base64, writing at most Max bytes to Out.
- * Returns the length of the whole value, which may be more than Max, or -1 if
- * the text is not base64. */
+/* Decodes base64, writing at most Max bytes to Out. Returns the full decoded
+ * length, or -1 if not base64. */
 static int Base64Decode(const char *In, int Chars, uint8_t *Out, int Max)
 {
     int i, k, n = 0, Pad = 0;
@@ -213,7 +202,7 @@ static bool NextLine(int Length, int *At, const char **Line, int *Chars)
     while (End < Length && Record[End] != '\n') End++;
     *Line = Record + Start;
     *Chars = End - Start;
-    if (*Chars > 0 && Record[End - 1] == '\r') (*Chars)--;   /* edited on Windows */
+    if (*Chars > 0 && Record[End - 1] == '\r') (*Chars)--;   /* CRLF */
     *At = End + 1;
     return true;
 }
@@ -229,8 +218,7 @@ static bool Field(const char *Line, int Chars, const char *Word, const char **Re
     return true;
 }
 
-/* Splits a metadata value "name base64" into its name, as a string, and its
- * value. False if the name is not a legal one. */
+/* Splits "name base64" into name and value. False if the name is illegal. */
 static bool MetaField(const char *Rest, int Chars, char Name[RC_SAVE_NAME_MAX + 1],
                       const char **Value, int *ValueChars)
 {
@@ -245,8 +233,8 @@ static bool MetaField(const char *Rest, int Chars, char Name[RC_SAVE_NAME_MAX + 
     return NameOk(Name);
 }
 
-/* Reads the record of a save into Record. Returns its length, -1 if there is
- * none, or RECORD_MAX if it is too long to be one of ours. */
+/* Reads a save's record into Record. Returns its length, -1 if none, or
+ * RECORD_MAX if too long. */
 static int ReadRecord(const char *Id)
 {
     char Name[STORAGE_CHARS + 1];
@@ -257,10 +245,8 @@ static int ReadRecord(const char *Id)
     return Length >= RECORD_MAX ? RECORD_MAX : Length;
 }
 
-/* Checks the record in Record against the save named Id and its key: the
- * header, the id and the key must all be there and readable. Returns
- * RC_SAVE_LOADED if Key may write it, RC_SAVE_LOCKED if it has another key, or
- * RC_SAVE_DAMAGED. */
+/* Checks Record's header, id and key. Returns RC_SAVE_LOADED if Key matches,
+ * RC_SAVE_LOCKED if not, or RC_SAVE_DAMAGED. */
 static int CheckRecord(int Length, const char *Id, uint16_t Key)
 {
     const char *Line, *Rest;
@@ -312,8 +298,7 @@ static void RemoveMeta(int Index)
         if (Meta[i].Offset > Offset) Meta[i].Offset -= Length;
 }
 
-/* Sets an entry, replacing one of the same name. False, changing nothing, if
- * it does not fit. Name must already be legal. */
+/* Sets or replaces an entry. False, changing nothing, if it does not fit. */
 static bool PutMeta(const char *Name, const uint8_t *Value, int Length)
 {
     int Index = FindMeta(Name);
@@ -332,7 +317,7 @@ static bool PutMeta(const char *Name, const uint8_t *Value, int Length)
     return true;
 }
 
-/* What the game's own entries take, leaving out the one named Except. */
+/* Bytes used by the game's entries, except the one named Except. */
 static void GameUse(const char *Except, int *Count, int *Bytes)
 {
     int i;
@@ -346,8 +331,7 @@ static void GameUse(const char *Except, int *Count, int *Bytes)
     }
 }
 
-/* Sets a reserved entry to text, unless it already holds exactly that. True if
- * it changed. */
+/* Sets a reserved entry. True if it changed. */
 static bool PutText(const char *Name, const char *Text, int Length)
 {
     int Index = FindMeta(Name);
@@ -357,8 +341,8 @@ static bool PutText(const char *Name, const char *Text, int Length)
     return PutMeta(Name, (const uint8_t *)Text, Length);
 }
 
-/* Copies at most Max characters of In to Out as printable ASCII: any other
- * character becomes '?'. NULL is empty. Returns the length. */
+/* Copies up to Max characters, non-printable ones as '?'. NULL is empty.
+ * Returns the length. */
 static int CleanText(const char *In, int Max, char *Out)
 {
     int n = 0;
@@ -379,8 +363,7 @@ static void ClearWorkingCopy(void)
     MetaUsed = 0;
 }
 
-/* Loads the save RAM and metadata of the record in Record, already checked,
- * into the working copy. False if any of it cannot be read. */
+/* Loads a checked record into the working copy. False if any of it is unreadable. */
 static bool LoadRecord(int Length)
 {
     const char *Line, *Rest, *Value;
@@ -390,11 +373,11 @@ static bool LoadRecord(int Length)
     NextLine(Length, &At, &Line, &Chars);           /* the header, already checked */
     while (NextLine(Length, &At, &Line, &Chars)) {
         if (Field(Line, Chars, "data", &Rest, &RestChars)) {
-            /* A save kept at another size keeps what fits of its save RAM. */
+            /* At another size, keeps what fits. */
             if (Base64Decode(Rest, RestChars, Ram, OpenSize) < 0) return false;
         } else if (Field(Line, Chars, "meta", &Rest, &RestChars)) {
             if (!MetaField(Rest, RestChars, Name, &Value, &ValueChars)) return false;
-            if (OpenSize == 0 && !IsReserved(Name)) continue;   /* a 0K save holds only the console's */
+            if (OpenSize == 0 && !IsReserved(Name)) continue;   /* size 0: reserved entries only */
             n = Base64Decode(Value, ValueChars, Scratch, RC_SAVE_META_BYTES);
             if (n < 0 || n > RC_SAVE_META_BYTES || !PutMeta(Name, Scratch, n)) return false;
         }
@@ -406,8 +389,7 @@ static bool LoadRecord(int Length)
 
 static bool Writable(void) { return Found == RC_SAVE_NEW || Found == RC_SAVE_LOADED; }
 
-/* Reads the stored save into the working copy, if Key may write it. The working
- * copy is empty otherwise. Returns what it found. */
+/* Loads the save if Key matches, else leaves the working copy empty. */
 static int Load(int Length, uint16_t Key)
 {
     int State = CheckRecord(Length, OpenId, Key);
@@ -473,7 +455,7 @@ bool rc_SaveMetaSet(const char *Name, const void *Data, int Size)
     if (Found == RC_SAVE_NOT_OPEN || OpenSize == 0) return false;
     if (!NameOk(Name) || IsReserved(Name) || Size < 0 || (Size > 0 && !Data)) return false;
 
-    /* The console's entries keep room of their own, whatever the game sets. */
+    /* Reserved entries have their own room. */
     GameUse(Name, &Count, &Bytes);
     if (Count + 1 > RC_SAVE_META_ENTRIES - RC_SAVE_RESERVED_ENTRIES) return false;
     if (Bytes + Size > RC_SAVE_META_BYTES - RC_SAVE_RESERVED_BYTES) return false;
@@ -496,8 +478,7 @@ bool rc_SaveCommit(void)
 
     if (!Writable()) return false;
 
-    /* The key is checked against what is stored now, not only at the open:
-     * something else may have written the save since. */
+    /* Rechecks the stored key, which may have changed since the open. */
     Length = ReadRecord(OpenId);
     if (Length >= 0 && CheckRecord(Length, OpenId, OpenKey) != RC_SAVE_LOADED) return false;
 

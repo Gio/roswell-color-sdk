@@ -45,7 +45,7 @@ void rc__InputUpdate(uint8_t Physical)
     Down = (uint8_t)(Physical & ~PhysicalDown);
     Up   = (uint8_t)(~Physical & PhysicalDown);
 
-    /* Ascending bit order: on a same-frame tie, Down beats Up and Right beats Left. */
+    /* Ascending bit order: on a tie, Down beats Up and Right beats Left. */
     for (i = 0; i < RC_BUTTON_COUNT; i++)
         if (Down & (1u << i)) Order[i] = ++Clock;
 

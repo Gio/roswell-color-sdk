@@ -1,1019 +1,1035 @@
-# Roswell Color SDK: usage reference
+# Roswell Color SDK: reference
 
-The complete reference for the SDK: every function, constant and setting of `rc_dev.h` and `bios.h`, the
-rules they follow, and how the SDK itself is built. You should not need to read the SDK's source to use it.
-For worked examples, see [`GUIDE.md`](GUIDE.md).
+This is the reference for the Roswell Color SDK: every function, limit, data format and rule of the library
+(`rc_dev.h`) and the firmware (`bios.h`, `bios.c`), and the procedure for building the SDK. The guide,
+[`GUIDE.md`](GUIDE.md), shows them in use.
 
-1. [Rules that apply everywhere](#1-rules-that-apply-everywhere)
-2. [The library, the BIOS and the game](#2-the-library-the-bios-and-the-game)
+1. [Conventions](#1-conventions)
+2. [The package and a game's build](#2-the-package-and-a-games-build)
 3. [The cartridge header](#3-the-cartridge-header)
-4. [Console lifecycle and the frame](#4-console-lifecycle-and-the-frame)
-5. [Limits](#5-limits)
-6. [Colors and palettes](#6-colors-and-palettes)
-7. [Tiles and tile banks](#7-tiles-and-tile-banks)
-8. [Background and window](#8-background-and-window)
-9. [Sprites](#9-sprites)
-10. [Audio](#10-audio)
-11. [Controls](#11-controls)
-12. [Asset data formats](#12-asset-data-formats)
-13. [System clock](#13-system-clock)
-14. [DMG mode](#14-dmg-mode)
-15. [Saves](#15-saves)
-16. [Debug](#16-debug)
-17. [Building the SDK](#17-building-the-sdk)
+4. [The firmware](#4-the-firmware)
+5. [The frame](#5-the-frame)
+6. [Limits](#6-limits)
+7. [Colors and palettes](#7-colors-and-palettes)
+8. [Tiles and tile banks](#8-tiles-and-tile-banks)
+9. [Background and window](#9-background-and-window)
+10. [Sprites](#10-sprites)
+11. [The picture](#11-the-picture)
+12. [Audio](#12-audio)
+13. [Music](#13-music)
+14. [Controls](#14-controls)
+15. [System clock](#15-system-clock)
+16. [DMG mode](#16-dmg-mode)
+17. [Saves](#17-saves)
+18. [Debug](#18-debug)
+19. [Building the SDK](#19-building-the-sdk)
 
 ---
 
-## 1. Rules that apply everywhere
+## 1. Conventions
 
-**Retained mode.** A game sets up tiles, palettes, maps and sprites, then changes only what moves.
-Everything stays in place until changed. There is no per-frame draw call.
+**Names.** A name's prefix says whose it is.
 
-**No error codes.** Like the hardware, the SDK never fails a call:
+| Prefix | Belongs to |
+| --- | --- |
+| `rc_`, `RC_` | The library. These are the functions, types and constants a game uses. |
+| `bios_`, `BIOS_` | The firmware: the cartridge header's settings, and the firmware's functions a game may call. |
+| `bios__` | The library's functions for the firmware alone, which start the console and open the save. |
+| `rc__` | The library's internals, and the checks of the debug build. Nothing calls them directly. |
 
-- An out-of-range **index** (a sprite, palette, bank, channel, map cell...) makes the call do nothing.
-- An out-of-range **value** (a volume, period, length...) is clamped to the nearest legal value.
-- A block that only partly fits (tiles into a bank, a map onto a layer) copies the part that fits.
+**Nothing fails.** Saves aside, no function reports an error, and every call does as much of its work as it
+can:
 
-With `RC_DEBUG` defined, each of these also prints a warning naming your source file and line
-([section 16](#16-debug)). The save calls are the exception: storage can really refuse, so they report
-failure ([section 15](#15-saves)).
+- An index out of range (a palette, bank, slot, layer, map cell, sprite or channel) makes the call do nothing.
+- A value out of range is held to the nearest legal value. The scroll is the exception: it wraps.
+- A block of data that partly fits is copied as far as it fits.
+- A `NULL` pointer where data is expected makes the call do nothing.
 
-**Coordinates.** The screen origin (0,0) is the top-left pixel. X grows right and Y grows down.
+The debug build reports each of these as it happens ([section 18](#18-debug)).
 
-**Threads.** The SDK is single-threaded. Call it only from the main thread.
-
-**Language.** Programs are compiled as strict C99 (`-std=c99`), where Emscripten's `EM_ASM` macro is
-unavailable. Use `EM_JS` instead if you need it.
+**When a change shows.** The library holds the console's state: tiles, maps, palettes, sprites and audio
+channels. Once a frame, after the game's frame function returns, it draws the picture from that state and
+generates that frame's audio. A change shows in the picture of the frame that made it, and only the state as
+the frame ends is drawn: a palette, scroll or sprite cannot be changed partway down the screen.
 
 ---
 
-## 2. The library, the BIOS and the game
+## 2. The package and a game's build
 
-| | Is | Holds |
-|---|---|---|
-| **The library** (`librc.a`, `rc_dev.h`) | The machine | Mechanism without policy: the display, the audio, the input, the save store. |
-| **The BIOS** (`bios/bios.c`, `bios.h`) | The firmware and the cartridge slot | `main()`, power-on, the boot sequence, opening and stamping the save, the hand-over. |
-| **The game** | The cartridge | The cartridge header at the top of `bios.h`, and `rc_GameStart()`, its one entry point. |
+`make` builds the SDK into a package, `rcsdk-v1.0.0/` ([section 19](#19-building-the-sdk)):
 
-The BIOS is a folder of C source, not part of `librc.a`: a game compiles `bios/bios.c` in, and the whole of
-it is the game's to change. Its header, `bios.h`, ships in the SDK as `inc/bios.h`, next to the
-`inc/rcsdk/` folder that holds `rc_dev.h`, so a game compiles with both `-Iinc` and `-Iinc/rcsdk`.
+| Path | Contents |
+| --- | --- |
+| `inc/bios.h` | The firmware's header. Its top is the cartridge header, which each game fills in for itself. |
+| `inc/rcsdk/rc_dev.h` | The library's header |
+| `inc/raylib/raylib.h` | The header of raylib, which the library is built on |
+| `lib/rcsdk/librc.a` | The library |
+| `lib/raylib/libraylib.web.a` | raylib, built for the web |
+| `bios/bios.c` | The firmware's source |
+| `README.md`, `USAGE.md`, `GUIDE.md`, `LICENSE` | The introduction, this reference, the guide and the license |
 
-The BIOS is what a game reaches the library through, so `bios.h` is the game's header. Each of the game's
-own files includes it first, in place of `rc_dev.h`, which `bios.h` includes after its cartridge header. A
-file that includes `rc_dev.h` before `bios.h` does not compile, so a file cannot end up built as the wrong
-kind of game. The data files the editors write include `rc_dev.h` themselves, which is fine: nothing in them
-differs between the two kinds of game.
+A game is built from four things:
 
-**Firmware calls.** The calls only the firmware makes are declared in `rc_dev.h` with the prefix `bios__`:
-`bios__Init()`, `bios__DmgInit()`, `bios__DmgBgColors()`, `bios__DmgSpriteColors()`, `bios__SaveOpen()`
-and `bios__SaveStamp()`. A game never makes them.
+1. **Its own source.** Each of its files includes `bios.h` first, in place of `rc_dev.h`. `bios.h` reads the
+   cartridge header and then includes `rc_dev.h`, so that the header's settings reach the library's header.
+   A file that includes `rc_dev.h` before `bios.h` stops the build.
+2. **Its own copy of `bios.h`**, with the cartridge header filled in ([section 3](#3-the-cartridge-header)).
+   The folder that holds it goes ahead of the package's `inc/` on the include path, so that `bios.c` compiles
+   against the game's copy too.
+3. **The firmware, `bios/bios.c`**, compiled with the game's files and with the same settings.
+4. **The two libraries**, `librc.a` and `libraylib.web.a`.
+
+With the package in `rcsdk-v1.0.0/` and the game's files in the current folder:
+
+```sh
+emcc -std=c99 -O2 -I. -Ircsdk-v1.0.0/inc -Ircsdk-v1.0.0/inc/rcsdk \
+    game.c rcsdk-v1.0.0/bios/bios.c \
+    rcsdk-v1.0.0/lib/rcsdk/librc.a rcsdk-v1.0.0/lib/raylib/libraylib.web.a \
+    -sUSE_GLFW=3 -o game.html
+```
+
+`-sUSE_GLFW=3` is required: raylib reaches the browser through Emscripten's GLFW. The build writes
+`game.html`, `game.js` and `game.wasm`, which a browser loads from a web server, such as `emrun game.html`
+or `python3 -m http.server` in that folder.
+
+The page is the console alone. The picture fills the page at the largest whole-number scale that fits,
+centered on black with sharp pixels, and the page's title is the game's title. The arrow keys and the space bar
+do not scroll the page.
 
 ---
 
 ## 3. The cartridge header
 
-The block at the top of `bios.h`: what the game is, what kind of game it is, and its save.
+The top of `bios.h` is the cartridge header: settings that say what the game is. Each game keeps its own
+copy of `bios.h` and fills them in.
 
-| Setting | Meaning |
-|---|---|
-| **`BIOS_GAME_TITLE`** | The game's title: the browser tab's, and the save's `title` entry. Up to 63 characters. Ships as `"My game"`. |
-| **`BIOS_GAME_VERSION`** | Up to 15 characters, such as `"1.0"`. |
-| **`BIOS_GAME_COMPANY`** | Up to 31 characters. Ships as `"My company"`. |
-| **`BIOS_GAME_YEAR`** | Up to 8 characters, such as `"2026"`. |
-| **`RC_DMG`** | Uncomment it for a DMG game ([section 14](#14-dmg-mode)). Every file that includes `bios.h` then agrees on the DMG's limits, which every file of a program must. It ships commented out: a color game. |
-| **`BIOS_SCHEMES`**, **`BIOS_SCHEME_COUNT`** | A DMG game's color schemes, which the player picks from while the logo is up: `ART_DMG_SCHEMES` and `ART_DMG_SCHEME_COUNT`, as `tools/arted.py` exports them to `art.h`. `bios.h` then includes `art.h`. The count must be a plain number, as arted writes it, because the BIOS tests it with `#if`. Define both or neither. Optional: left out, a DMG game is shown on the DMG's own green screen; a color game names its own colors and leaves them out. |
-| **`BIOS_GAME_UUID`** | The name of the game's save, made once and never changed, or the game loses its save. It is public: other games read the save's metadata by it. It ships as the all-zero UUID, a placeholder that the console refuses, so a game saves nothing until it has its own. |
-| **`BIOS_GAME_KEY`** | Two bytes of the game's choosing that writing the save requires. It ships as `0x0000`. |
-| **`BIOS_SAVE_SIZE`** | The size of the game's save RAM, in bytes: uncomment exactly one of the seven lines, 0 or 4 KB to 128 KB (0, 4096, 8192, 16384, 32768, 65536, 131072). It ships set to 8 KB. A save of size 0 has no save RAM: it holds only the console's entries, so the game still shows up in a catalog. |
+| Setting | What it is |
+| --- | --- |
+| `BIOS_GAME_TITLE` | The game's title, up to 63 characters. It is the page's title, and it is written into the save. |
+| `BIOS_GAME_VERSION` | The game's version, up to 15 characters, written into the save |
+| `BIOS_GAME_COMPANY` | The game's maker, up to 31 characters, written into the save |
+| `BIOS_GAME_YEAR` | The game's year, up to 8 characters, written into the save |
+| `RC_DMG` | Defined, the game is a DMG game ([section 16](#16-dmg-mode)) |
+| `BIOS_SCHEMES`, `BIOS_SCHEME_COUNT` | A DMG game's color schemes, from which the player picks. Define both or neither. |
+| `BIOS_GAME_UUID` | The name of the game's save: a UUID in its 36-character form |
+| `BIOS_GAME_KEY` | The key that writes the game's save: any 16-bit number |
+| `BIOS_SAVE_SIZE` | The bytes of save RAM in the game's save: 0, or a power of two from 4096 to 131072 |
 
-The four text settings are printable ASCII. The console writes them into the game's save, where a catalog
-of saves reads them, and longer text than the save keeps does not build.
+**Text.** The four text settings are printable ASCII. Text longer than its limit stops the build. A character
+outside printable ASCII is written into the save as `?`.
+
+**The save's name.** A UUID is made once, when the game is made, and never changed: a game that changes it
+starts over with a new save. Its hexadecimal digits may be in either case. The all-zero UUID that `bios.h`
+comes with is refused, so a game saves nothing until it is given its own ([section 17](#17-saves)). The UUID
+is public: other games read the save's metadata by it.
+
+**The key.** The key is written into the save, and only a game with the same key can write over it.
+
+**The size.** `bios.h` lists the legal sizes, with one line left uncommented. Any other size counts as the
+next legal size up, and any size above 131072 as 131072. A save of size 0 has no save RAM: it holds only what
+the console writes into every save, so the game still appears in a catalog of saves.
+
+**The schemes.** The schemes are read only in a DMG game. `BIOS_SCHEMES` names an array of schemes,
+`ART_DMG_SCHEMES` in the template, and `BIOS_SCHEME_COUNT` the number of them, `ART_DMG_SCHEME_COUNT`, as an
+integer constant that the preprocessor can test: the firmware tests it with `#if`. A scheme is an
+`art_Scheme`, whose members `Bg`, `Obp0` and `Obp1` are each four `rc_Color`s: the colors of shades 0 to 3
+for the background, sprite palette 0 and sprite palette 1. The game's `art.h`, which `bios.h` includes,
+declares them.
 
 ---
 
-## 4. Console lifecycle and the frame
+## 4. The firmware
 
-### Power-on and the hand-over
+The firmware is the program that starts the console, shows the Zentec wordmark, and hands the console over to
+the game. It is supplied as source, `bios/bios.c`, and is compiled into the game.
 
-Power-on is the BIOS's, not the game's. The BIOS's `main()` starts the console with `bios__Init()`, or
-`bios__DmgInit()` in a DMG game, titled `BIOS_GAME_TITLE`, and runs the boot sequence in a frame function
-of its own. When the boot ends it resets the console, opens the save ([section 15](#15-saves)), stamps the
-console's entries into it and commits if they changed, and hands over by calling the game's one entry
-point, `rc_GameStart()`.
+### Power-on
 
-`rc_GameStart()` is called from inside a frame, on a clean console at frame 0, with the save open. It sets
-the console up for the game (tiles, palettes, maps, sprites, its own variables) and installs the game's
-frame function with `rc_Run()`. From the next frame on the library calls that function, and the BIOS has no
-part in the game unless the game calls `bios_Again()`.
+The firmware has the program's `main()`. It starts the console, with `bios__DmgInit()` for a DMG game or
+`bios__Init()` for a color game, and then runs the boot sequence as its frame function. The page is set up
+here, with the game's title as its title.
 
 ### The boot sequence
 
-| | |
-|---|---|
-| **The logo** | The Zentec wordmark, one 8x8 tile a letter, fading in over 30 frames, held for 90 and out over 30: 150 frames, two and a half seconds. Placeholder art. |
-| **The picker** | Hold **A + B + C** and press **Up** or **Down** to cycle the schemes. The logo redraws in each one as you go, and a row of four blocks under it shows the whole ramp. The hold does not run down while the player is picking. DMG games that name schemes only. |
-| **Skipping** | **Start** ends it at once, keeping the scheme the player is on. |
-| **Handing over** | It resets the console, so the game gets a clean console at frame 0. A reset keeps the colors that were pushed, because they are the player's and not the game's. Then it opens the save, stamps the console's entries into it and commits if they changed, and calls `rc_GameStart()`. |
-| **Soft reset** | `bios_Again()` takes the frames back from the next frame, resets the console, runs the sequence from the top, opens the save again (dropping what was not committed) and calls `rc_GameStart()` again. |
-| **Both machines** | The same sequence serves a DMG game and a color one. It asks `rc_Dmg()` and writes shade selectors or colors to suit. |
+1. The console is reset. The wordmark's tiles are loaded into a single bank, bound to background slot 0, and
+   written into the background map.
+2. The wordmark fades in over 30 frames, holds for 90 and fades out over 30: 150 frames, two and a half
+   seconds. In a color game, background palette 0 fades from white to the wordmark's colors. In a DMG game,
+   the shades fade in four steps.
+3. **Start** skips the rest of the sequence, and the hand-over takes place in that frame.
 
-### One frame
+**The scheme picker.** A DMG game with two or more schemes shows the four shades as blocks under the wordmark.
+While the player holds **A**, **B** and **C** together, **Down** steps to the next scheme and **Up** to the
+previous one, wrapping around, and the wordmark is drawn in the scheme being picked. The hold does not end
+while the three buttons are held. **Start** still skips, keeping the scheme. With one scheme there is no
+picker, and that scheme is used. With none, a DMG game is shown on the DMG's own green screen
+([section 16](#16-dmg-mode)).
 
-`rc_Run()` runs each frame in this order:
+### The hand-over
 
-1. The 8 inputs are polled, once.
-2. Your frame function runs.
-3. The picture is composed from the retained state.
-4. Music advances one frame and 735 stereo audio samples are mixed.
-5. The picture is shown.
+1. The console is reset ([`rc_Reset()`](#5-the-frame)). A DMG game keeps the scheme's colors.
+2. The save is opened with the cartridge header's UUID, key and size.
+3. The console's entries are written into the save ([section 17](#17-saves)). If any of them changed, as on
+   the game's first run, the save is committed.
+4. `rc_GameStart()` is called. It runs inside a frame, so `rc_Run()` there installs the game's frame function
+   from the next frame on, and returns.
 
-`rc_Run()` runs game frames at exactly 60 per second on any monitor refresh rate. If the browser falls
-behind it runs at most 4 frames to catch up, then drops the remaining time. While the tab is hidden the
-browser stops calling it, so the game and its audio pause.
+The game starts with the console in this state:
 
-**Display.** The 160x144 picture is scaled by the largest whole number that fits the window (never a
-fraction), centered, with black borders. The scale is recalculated when the window is resized. If the
-window is smaller than 160x144 the scale stays 1 and the picture is cropped.
+| Part | State |
+| --- | --- |
+| Tiles | No banks; every slot unbound |
+| Maps | Every cell of both layers tile 0, attributes 0 |
+| Scroll and window | Scroll (0, 0); window at (0, 0), hidden |
+| Sprites | Every sprite hidden, at (0, 0) with tile 0 and attributes 0; sprites 8 by 8 |
+| Palettes | A color game: every color black. A DMG game: every shade selector the plain ramp. |
+| Audio | Every channel silent and panned to both sides; master volume 7 on each side; wave RAM zeros; no song |
+| Controls | Nothing held. An input still held reads as pressed on the first frame. |
+| Frames | `rc_FrameCount()` is 0 |
+| Save | Open ([section 17](#17-saves)) |
 
 ### Functions
 
-`void rc_GameStart(void)` (declared in `bios.h`, defined by the game)
-: The game's entry point. The BIOS calls it once the boot sequence is over, and again after each
-  `bios_Again()`, so a game gives its variables their starting values there rather than where they are
-  declared.
+`void rc_GameStart(void)`
+: The game's entry point, which the game defines. The firmware calls it at the hand-over, inside a frame.
 
-`void bios_Again(void)` (`bios.h`)
-: A soft reset. From the next frame the BIOS takes the frames back, resets the console, runs the boot
-  sequence from the top, opens the save again (which drops what the game had not committed) and calls
-  `rc_GameStart()` again.
+`int bios_Scheme(void)`
+: The index of the scheme in use: the one picked, or 0. Always 0 in a game without schemes.
 
-`int bios_Scheme(void)` (`bios.h`)
-: The scheme the player left a DMG game on: an index into `BIOS_SCHEMES`, 0 for a game with none.
+`void bios_Again(void)`
+: A soft reset. From the next frame, the boot sequence runs again from the start, with the scheme in use
+  selected, and then the hand-over: the console is reset, the save is reopened (changes not committed are
+  lost) and `rc_GameStart()` is called again. Call it from a frame function.
+
+### The firmware's own functions
+
+These are the library's functions for the firmware, which a game reaches through its cartridge header. A game
+does not call them.
+
+`void bios__Init(const char *Title)`, `void bios__DmgInit(const char *Title)`
+: Start the console as a color game or a DMG game, and reset it. The first call sets up the page, titled
+  `Title` (`"Roswell Color"` if `NULL`), and starts the system counter.
+
+`int bios__SaveOpen(const char *Uuid, uint16_t Key, int Size)`
+: Opens the game's save and returns what it found ([section 17](#17-saves)).
+
+`bool bios__SaveStamp(const char *Title, const char *Version, const char *Company, const char *Year)`
+: Writes the console's entries into the open save. True if any of them changed. False, changing nothing, if
+  the save cannot be written.
+
+`void bios__DmgBgColors(const rc_Color Ramp[4])`,
+`void bios__DmgSpriteColors(int Palette, const rc_Color Ramp[4])`
+: In a DMG game, set the colors of shades 0 to 3 for the background, or for sprite palette 0 or 1. They are
+  kept through every reset. Elsewhere they do nothing.
+
+---
+
+## 5. The frame
+
+The console runs at exactly 60 frames each second. A frame has five steps:
+
+1. The controls are read ([section 14](#14-controls)).
+2. The frame function runs.
+3. The picture is composed from the display's state ([section 11](#11-the-picture)).
+4. The song advances by one frame ([section 13](#13-music)), and the frame's 735 stereo samples are generated.
+5. The frame count and the system counter advance.
 
 `typedef void (*rc_FrameFn)(void *User)`
-: A function called once per frame by `rc_Run()`.
-
-`void bios__Init(const char *Title)` (firmware)
-: Opens the display and audio output, then resets the console (see `rc_Reset`). The BIOS calls it once,
-  before anything else; a game never does. Calling it again only resets the console. `Title` is the browser
-  tab's title; `NULL` means "Roswell Color".
-
-`void rc_Reset(void)`
-: Returns every setting to its power-on state: no banks or tiles; all slots unbound; all palettes black;
-  both maps filled with zero entries; scroll (0,0); window hidden at (0,0); all sprites hidden; sprite size
-  8x8; all channels stopped and panned to both sides; master volume 7 on both sides; Wave RAM zeroed; no
-  music; no inputs held; input feed off; frame counter 0; the
-  DMG shade selectors back to 0,1,2,3; debug counters cleared. The colors a DMG game's shades stand for are
-  the player's, not the game's, and are kept. So is the save: the open save and its working copy are
-  untouched.
+: A frame function. `User` is the pointer given with it to `rc_Run()`.
 
 `void rc_Run(rc_FrameFn Frame, void *User)`
-: Calls `Frame(User)` 60 times per second. Called from inside a frame (from `rc_GameStart()` or from a
-  frame function) it switches to `Frame` from the next frame on and returns: that is how a game takes over
-  the frames, and how it changes frame functions later, say from a title screen to play. Called outside a
-  frame, which only the BIOS does, it starts the loop, and in the browser never returns. Does nothing
-  before the console is started, or given `NULL`.
+: Makes `Frame` the function called once each frame, with `User`. Inside a frame, as in `rc_GameStart()` or a
+  frame function, it takes effect from the next frame and returns. The firmware's `main()` calls it outside a
+  frame, where it starts the frames and does not return. `NULL` does nothing.
 
 `uint32_t rc_FrameCount(void)`
-: The number of frames completed since the last reset.
+: The frames completed since the console was last reset: 0 in `rc_GameStart()`, and one more at the end of
+  each frame.
+
+`void rc_Reset(void)`
+: Returns the display, the audio and the controls to the state the game starts in
+  ([section 4](#the-hand-over)), sets the frame count to 0 and clears the debug build's warnings. The frame
+  function, the save, the system counter and a DMG game's scheme colors are kept.
+
+**Timing.** Frames are run by the browser's clock, at 60 a second whatever the display's refresh rate. A
+browser that falls behind runs up to four frames at once to catch up, and drops what remains. After a pause of
+more than a quarter of a second, as when the page is hidden, the game continues as if one frame had passed.
 
 ---
 
-## 5. Limits
+## 6. Limits
 
-In a DMG build the names marked † take the DMG value ([section 14](#14-dmg-mode)), so game code that
-sizes its arrays from them ports between the two kinds of game unchanged.
+A DMG game reaches part of the console. In a DMG build, the names marked † take the DMG values, so that arrays
+sized by them fit either kind of game. The `RC_DMG_` names hold the DMG values in every build.
 
-| Display | Value | |
-|---|---|---|
-| `RC_SCREEN_WIDTH` | 160 | pixels |
-| `RC_SCREEN_HEIGHT` | 144 | pixels, also the number of scanlines |
-| `RC_FRAME_RATE` | 60 | frames per second, exactly |
-
-| Color | Value | |
-|---|---|---|
-| `RC_CHANNEL_MAX` | 31 | 5 bits (32 levels) per R, G, B |
-| `RC_TOTAL_COLORS` | 32768 | 15-bit RGB |
-| `RC_BG_PALETTES` † | 8 (DMG 1) | |
-| `RC_BG_PALETTE_COLORS` | 4 | |
-| `RC_SPRITE_PALETTES` † | 8 (DMG 2) | |
-| `RC_SPRITE_PALETTE_COLORS` | 3 | plus color 0, always transparent |
-| `RC_MAX_SCREEN_COLORS` † | 56 (DMG 10) | 8×4 background + 8×3 sprite |
-
-| Tiles | Value | |
-|---|---|---|
-| `RC_TILE_PIXELS` | 8 | tiles are 8x8 |
-| `RC_TILE_BYTES` | 16 | 2 bits per pixel |
-| `RC_MAX_TILES` † | 768 (DMG 384) | tiles held by all banks together (12 KB) |
-| `RC_MAX_BANKS` † | 768 (DMG 384) | a bank holds at least one tile |
-| `RC_BIND_SLOTS` † | 2 (DMG 1) | banks selectable per layer group |
-| `RC_SLOT_TILES` | 256 | tile indexes per slot |
-| `RC_MAX_BG_TILES` † | 512 (DMG 256) | background + window, at once |
-| `RC_MAX_SPRITE_TILES` † | 512 (DMG 256) | sprites, at once |
-
-| Background, sprites, controls | Value | |
-|---|---|---|
-| `RC_MAP_SIZE` | 32 | maps are 32x32 tiles (256x256 px) |
-| `RC_MAX_SPRITES` | 40 | entries in the sprite table |
-| `RC_MAX_SPRITES_PER_LINE` | 10 | |
-| `RC_BUTTON_COUNT` | 8 | |
-
-| Audio | Value | |
-|---|---|---|
-| `RC_AUDIO_CHANNELS` | 4 | |
-| `RC_AUDIO_RATE` | 44100 | Hz, fixed |
-| `RC_AUDIO_FRAME_SAMPLES` | 735 | stereo samples per frame (44100/60) |
-| `RC_PERIOD_MAX` | 2047 | 11 bits |
-| `RC_VOLUME_MAX` | 15 | 4 bits (16 levels) |
-| `RC_ENV_PACE_MAX` | 7 | |
-| `RC_PULSE_LENGTH_MAX` | 64 | also used by noise |
-| `RC_NOISE_LENGTH_MAX` | 64 | |
-| `RC_WAVE_LENGTH_MAX` | 256 | |
-| `RC_SWEEP_PACE_MAX` | 7 | |
-| `RC_SWEEP_SHIFT_MAX` | 7 | |
-| `RC_NOISE_SHIFT_MAX` | 15 | |
-| `RC_NOISE_DIVISOR_MAX` | 7 | |
-| `RC_WAVE_SAMPLES` | 32 | 4 bits each |
-| `RC_WAVE_BYTES` | 16 | |
-| `RC_MASTER_MAX` | 7 | 8 levels; level 0 is still audible |
-
-| Saves | Value | |
-|---|---|---|
-| `RC_SAVE_SIZE_MIN` | 4096 | bytes of save RAM: 0, or a power of two |
-| `RC_SAVE_SIZE_MAX` | 131072 | |
-| `RC_SAVE_META_ENTRIES` | 32 | metadata entries in a save |
-| `RC_SAVE_META_BYTES` | 1024 | their values, all together |
-| `RC_SAVE_NAME_MAX` | 31 | characters in an entry's name |
-| `RC_SAVE_RESERVED_ENTRIES` | 6 | of those entries, the console's own |
-| `RC_SAVE_RESERVED_BYTES` | 156 | of those bytes, kept for the console's |
-| `RC_SAVE_TITLE_MAX` | 63 | characters in the console's entries |
-| `RC_SAVE_VERSION_MAX` | 15 | |
-| `RC_SAVE_COMPANY_MAX` | 31 | |
-| `RC_SAVE_YEAR_MAX` | 8 | |
-
-**DMG mode** names what a DMG game reaches of the same machine. 384 tiles of data (6 KB) plus two 32x32
-maps of tile indexes alone (2 KB) is 8 KB, which is one of the console's two VRAM banks.
-
-| DMG | Value | |
-|---|---|---|
-| `RC_DMG_MAX_TILES` | 384 | |
-| `RC_DMG_MAX_BANKS` | 384 | |
-| `RC_DMG_BIND_SLOTS` | 1 | slot 1 is the second VRAM bank |
-| `RC_DMG_MAX_BG_TILES` | 256 | |
-| `RC_DMG_MAX_SPRITE_TILES` | 256 | |
-| `RC_DMG_BG_PALETTES` | 1 | BGP |
-| `RC_DMG_SPRITE_PALETTES` | 2 | OBP0 and OBP1 |
-| `RC_DMG_MAX_SCREEN_COLORS` | 10 | 4 background + 3 + 3 sprite |
-| `RC_DMG_SHADES` | 4 | shade selectors 0..3 |
+| Constant | Color | DMG | Meaning |
+| --- | --- | --- | --- |
+| `RC_SCREEN_WIDTH`, `RC_SCREEN_HEIGHT` | 160, 144 | | The picture, in pixels. 144 is also the number of lines. |
+| `RC_FRAME_RATE` | 60 | | Frames each second |
+| `RC_CHANNEL_MAX` | 31 | | The highest level of red, green or blue |
+| `RC_TOTAL_COLORS` | 32768 | | Colors in all |
+| `RC_BG_PALETTES` † | 8 | 1 | Background palettes |
+| `RC_BG_PALETTE_COLORS` | 4 | | Colors in a background palette |
+| `RC_SPRITE_PALETTES` † | 8 | 2 | Sprite palettes |
+| `RC_SPRITE_PALETTE_COLORS` | 3 | | Colors in a sprite palette, besides transparent |
+| `RC_MAX_SCREEN_COLORS` † | 56 | 10 | Palette colors on screen at once |
+| `RC_TILE_PIXELS` | 8 | | A tile's width and height |
+| `RC_TILE_BYTES` | 16 | | Bytes in a tile |
+| `RC_MAX_TILES` † | 768 | 384 | Tiles in all the banks together |
+| `RC_MAX_BANKS` † | 768 | 384 | Banks |
+| `RC_BIND_SLOTS` † | 2 | 1 | Slots for the background, and for the sprites |
+| `RC_SLOT_TILES` | 256 | | Tile indexes in a slot |
+| `RC_MAX_BG_TILES` † | 512 | 256 | Tiles the background and window can show at once |
+| `RC_MAX_SPRITE_TILES` † | 512 | 256 | Tiles the sprites can show at once |
+| `RC_MAP_SIZE` | 32 | | A map's width and height, in tiles |
+| `RC_MAX_SPRITES` | 40 | | Sprites |
+| `RC_MAX_SPRITES_PER_LINE` | 10 | | Sprites drawn on one line |
+| `RC_AUDIO_CHANNELS` | 4 | | Audio channels |
+| `RC_AUDIO_RATE` | 44100 | | Samples each second |
+| `RC_AUDIO_FRAME_SAMPLES` | 735 | | Stereo samples each frame |
+| `RC_PERIOD_MAX` | 2047 | | The highest period |
+| `RC_VOLUME_MAX` | 15 | | The highest volume |
+| `RC_ENV_PACE_MAX` | 7 | | The slowest envelope |
+| `RC_PULSE_LENGTH_MAX`, `RC_NOISE_LENGTH_MAX` | 64 | | The longest length of a pulse or noise note |
+| `RC_WAVE_LENGTH_MAX` | 256 | | The longest length of a wave note |
+| `RC_SWEEP_PACE_MAX`, `RC_SWEEP_SHIFT_MAX` | 7, 7 | | The slowest sweep, and its largest shift |
+| `RC_NOISE_SHIFT_MAX`, `RC_NOISE_DIVISOR_MAX` | 15, 7 | | The noise channel's largest shift and divisor |
+| `RC_WAVE_SAMPLES`, `RC_WAVE_BYTES` | 32, 16 | | Wave RAM, in 4-bit samples and in bytes |
+| `RC_MASTER_MAX` | 7 | | The highest master volume |
+| `RC_BUTTON_COUNT` | 8 | | Inputs |
+| `RC_SAVE_SIZE_MIN`, `RC_SAVE_SIZE_MAX` | 4096, 131072 | | The smallest and largest save RAM, other than none |
+| `RC_SAVE_META_ENTRIES`, `RC_SAVE_META_BYTES` | 32, 1024 | | Metadata entries in a save, and bytes in their values |
+| `RC_SAVE_RESERVED_ENTRIES`, `RC_SAVE_RESERVED_BYTES` | 6, 156 | | Of those, the entries and bytes kept for the console's own |
+| `RC_SAVE_NAME_MAX` | 31 | | Characters in an entry's name |
+| `RC_SAVE_TITLE_MAX`, `RC_SAVE_VERSION_MAX` | 63, 15 | | Characters in the title and version |
+| `RC_SAVE_COMPANY_MAX`, `RC_SAVE_YEAR_MAX` | 31, 8 | | Characters in the company and year |
+| `RC_DMG_SHADES` | | 4 | Shades |
 
 ---
 
-## 6. Colors and palettes
+## 7. Colors and palettes
 
-A color, `rc_Color`, is 15-bit RGB stored in a `uint16_t` as `0bbbbbgggggrrrrr`. Bit 15 is ignored. On
-screen each 5-bit channel `v` becomes the 8-bit value `(v << 3) | (v >> 2)`, with no LCD color correction.
+`rc_Color` is a 16-bit color: red in bits 0 to 4, green in bits 5 to 9 and blue in bits 10 to 14, each 0 to
+31. Bit 15 is ignored. On screen, each level is widened to eight bits, so 31 is full brightness.
 
 `RC_RGB(r, g, b)`
-: Builds a color from channels 0..31. Higher bits of each channel are dropped.
+: The color of the three levels, each taken from 0 to 31 by its low five bits.
 
 `RC_COLOR_R(c)`, `RC_COLOR_G(c)`, `RC_COLOR_B(c)`
-: A color's red, green and blue channel, 0..31.
+: The red, green and blue levels of a color.
+
+A background palette holds 4 colors: color *n* for pixel value *n*. A sprite palette holds 3 colors, for pixel
+values 1 to 3; pixel value 0 of a sprite is transparent.
 
 `void rc_BgPalette(int Palette, const rc_Color Colors[4])`
-: Sets background palette 0..`RC_BG_PALETTES`-1 from 4 colors. Pixel values 0..3 use `Colors[0..3]`. A DMG
-  game names no colors of its own, so this does nothing in a DMG build: set shades instead.
+: Sets the colors of background palette `Palette`, 0 to 7.
 
 `void rc_SpritePalette(int Palette, const rc_Color Colors[3])`
-: Sets sprite palette 0..`RC_SPRITE_PALETTES`-1 from 3 colors. Sprite pixel values 1..3 use `Colors[0..2]`.
-  Pixel value 0 is always transparent and has no color. Does nothing in a DMG build.
+: Sets the colors of sprite palette `Palette`, 0 to 7.
 
 `void rc_PaletteLoad(const rc_PaletteData *Data)`
-: Loads palettes 0..count-1 of each kind from an `rc_PaletteData` ([section 12](#12-asset-data-formats)).
-  Does nothing in a DMG build.
+: Sets a run of palettes from palette 0 on.
+
+```c
+typedef struct rc_PaletteData {
+    const rc_Color *Bg;         /* BgCount palettes of 4 colors, one after another */
+    const rc_Color *Sprite;     /* SpriteCount palettes of 3 colors, one after another */
+    uint8_t BgCount;            /* 0 to 8 */
+    uint8_t SpriteCount;        /* 0 to 8 */
+} rc_PaletteData;
+```
+
+A count above 8 counts as 8, and a `NULL` list is skipped. In a DMG game, which writes shades instead of
+colors, all three functions do nothing ([section 16](#16-dmg-mode)).
 
 ---
 
-## 7. Tiles and tile banks
+## 8. Tiles and tile banks
 
-A tile is 8x8 pixels with 4 possible values, stored in 16 bytes ([section 12](#12-asset-data-formats)).
-Tiles live in **banks**. You choose how many banks there are and how big each one is, up to `RC_MAX_TILES`
-(768) tiles in total.
+### The tile format
 
-Banks are not drawn directly. The background/window group and the sprite group each have 2 **slots**.
-Binding a slot points it at up to 256 consecutive tiles of a bank. A map entry or sprite then picks slot 0
-or 1 plus a tile index 0..255. So each group can reach at most 2 × 256 = 512 tiles at once, and it cannot
-exceed that limit. Both groups may bind the same bank, which is also the only way for both to reach 512 at
-once: 512 + 512 is more than the 768 tiles that exist, so past 768 the two groups must share tiles.
+A tile is 8 by 8 pixels, each a value from 0 to 3, in 16 bytes. Each row is two bytes, from the top row down.
+The first byte of a row holds the low bit of each pixel's value, and the second the high bit. Bit 7 is the
+leftmost pixel.
 
-A tile index that lands past the end of its bank, or in an unbound slot, draws as pixel value 0 (background
-color 0, or transparent for a sprite).
+| Pixel values, left to right | First byte | Second byte |
+| --- | --- | --- |
+| 0 1 2 3 0 1 2 3 | `0x55` | `0x33` |
+| 3 3 3 3 3 3 3 3 | `0xFF` | `0xFF` |
+| 1 0 0 0 0 0 0 0 | `0x80` | `0x00` |
 
-Rebinding a slot takes effect on the next composed frame and is how a game swaps art. It copies nothing.
+### Banks
 
-`RC_NO_BANK` (-1)
-: Passed as the bank to `rc_BgBind()` or `rc_SpriteBind()`, unbinds the slot.
+The video memory holds 768 tiles (384 in a DMG game). The game divides it into banks, each a run of tiles,
+laid out one after another in the order given.
 
 `int rc_BanksSetup(const int *Sizes, int Count)`
-: Replaces the whole bank layout. Bank i gets `Sizes[i]` tiles. All tile data is cleared to zero and all
-  slots are unbound. More than `RC_MAX_BANKS` banks: the extra banks are not created. A negative size counts
-  as 0. When the 768-tile pool runs out, that bank is cut to the tiles left and later banks get size 0.
-  Returns the number of banks created; use `rc_BankSize()` to read actual sizes.
+: Replaces the layout with `Count` banks, `Sizes[i]` tiles in bank `i`, and returns the number of banks.
+  Every tile is cleared to value 0, and every slot is unbound; maps, palettes and sprites are untouched. A
+  negative size counts as 0. A bank that would pass the end of the video memory is cut short, and the banks
+  after it have size 0. `Count` above the number of banks allowed counts as that number. `NULL`, or a `Count`
+  of 0 or less, leaves no banks.
 
 `int rc_BankCount(void)`
-: The number of banks in the current layout.
+: The number of banks.
 
 `int rc_BankSize(int Bank)`
-: The actual size of a bank in tiles, or 0 if it doesn't exist.
+: The tiles in bank `Bank`, or 0 if there is no such bank.
 
 `void rc_BankLoad(int Bank, int First, const uint8_t *Tiles, int Count)`
-: Copies `Count` tiles (16 bytes each) into a bank, starting at tile `First`. The data is copied, so it need
-  not stay valid. Tiles past the end of the bank are not copied.
+: Copies `Count` tiles, 16 bytes each, into bank `Bank` from its tile `First` on. Tiles that would pass the
+  end of the bank are not copied. Tiles may be loaded at any time.
 
 `void rc_BankClear(int Bank)`
-: Zeroes all tiles of a bank and marks them as not loaded.
+: Clears every tile of bank `Bank` to value 0.
 
-`void rc_BgBind(int Slot, int Bank, int First)`
-: Points background/window slot 0..1 at tiles `First`..`First`+255 of a bank.
+### Slots
 
-`void rc_SpriteBind(int Slot, int Bank, int First)`
-: Points sprite slot 0..1 at tiles `First`..`First`+255 of a bank.
+The background and window share one group of slots, and the sprites have another. Each group has two slots
+(one in a DMG game). A slot shows a bank through 256 tile indexes: index *i* is tile `First` + *i* of the
+bank. An index past the end of the bank, or any index of an unbound slot, shows a tile of value 0.
+
+`void rc_BgBind(int Slot, int Bank, int First)`, `void rc_SpriteBind(int Slot, int Bank, int First)`
+: Binds slot `Slot` of the background or sprite group to bank `Bank`, from its tile `First`. `RC_NO_BANK`, or
+  a `First` outside the bank, unbinds the slot.
+
+A map cell chooses slot 1 with `RC_MAP_SLOT1` and a sprite with `RC_SPRITE_SLOT1`; otherwise they use slot 0.
+A bank may be bound to any number of slots, in either group. With both slots bound to different tiles, the
+background can show 512 tiles at once, and so can the sprites.
 
 ---
 
-## 8. Background and window
+## 9. Background and window
 
-There are two layers, each a 32x32 map of tiles:
+The background and the window are each a map of 32 by 32 cells, 256 by 256 pixels. `RC_LAYER_BG` and
+`RC_LAYER_WINDOW` name them.
 
-| Layer | |
-|---|---|
-| `RC_LAYER_BG` | Scrolls and wraps around at 256 pixels. |
-| `RC_LAYER_WINDOW` | Does not scroll. It is drawn opaque over the background, from its top-left position to the screen's bottom-right. |
+```c
+typedef struct rc_MapEntry {
+    uint8_t Tile;   /* the tile index, 0 to 255, in the cell's slot */
+    uint8_t Attr;   /* the attribute bits below */
+} rc_MapEntry;
+```
 
-Map entry attributes, combined with `|`:
-
-| Attribute | |
-|---|---|
-| `RC_MAP_PALETTE(n)` | background palette 0..7 |
-| `RC_MAP_SLOT1` (0x08) | use slot 1 (default slot 0) |
-| `RC_FLIP_X` (0x20) | mirror horizontally |
-| `RC_FLIP_Y` (0x40) | mirror vertically |
-| `RC_MAP_PRIORITY` (0x80) | this tile's pixel values 1..3 draw over all sprites |
-
-In a DMG build the attribute byte does not exist. It is cleared as the cell is written, so none of the bits
-above have any effect and `rc_MapGet()` reads back attr 0.
-
-`rc_MapEntry`
-: One map cell: `uint8_t Tile`, the tile index 0..255 within the chosen slot, and `uint8_t Attr`, the
-  attribute bits above.
-
-`rc_MapData`
-: A rectangular map stored as `Width`*`Height` entries, row by row: `const rc_MapEntry *Entries`,
-  `uint8_t Width` (1..32) and `uint8_t Height` (1..32).
+| Bits | Name | Meaning |
+| --- | --- | --- |
+| 0 to 2 | `RC_MAP_PALETTE(n)` | The cell's background palette, 0 to 7 |
+| 3 | `RC_MAP_SLOT1` | The tile is in slot 1 |
+| 4 | | Unused |
+| 5 | `RC_FLIP_X` | The tile is mirrored left to right |
+| 6 | `RC_FLIP_Y` | The tile is mirrored top to bottom |
+| 7 | `RC_MAP_PRIORITY` | The cell's pixels of value 1 to 3 cover sprites ([section 11](#11-the-picture)) |
 
 `void rc_MapSet(int Layer, int x, int y, rc_MapEntry Entry)`
-: Sets one cell. `x` and `y` are 0..31.
+: Sets the cell at column `x`, row `y`.
 
 `rc_MapEntry rc_MapGet(int Layer, int x, int y)`
-: Reads one cell. Out-of-range arguments return a zero entry.
+: The cell at column `x`, row `y`, or tile 0 with attributes 0 outside the map.
 
 `void rc_MapFill(int Layer, rc_MapEntry Entry)`
-: Sets every cell of a layer.
+: Sets every cell of the layer.
 
 `void rc_MapLoad(int Layer, int x, int y, const rc_MapData *Map)`
-: Copies a rectangular map onto a layer with its top-left at (x, y). Cells outside the 32x32 map are not
-  copied.
+: Copies a block of cells into the layer, its top-left cell at column `x`, row `y`. Cells that fall outside
+  the map are not copied; the block does not wrap.
+
+```c
+typedef struct rc_MapData {
+    const rc_MapEntry *Entries;     /* Width * Height cells, row by row from the top */
+    uint8_t Width;                  /* 1 to 32 */
+    uint8_t Height;                 /* 1 to 32 */
+} rc_MapData;
+```
+
+### Scrolling
 
 `void rc_BgScroll(int x, int y)`
-: Sets the background scroll: the map pixel shown at the screen's top-left. Values wrap around at 256, so
-  any integer is valid.
+: Sets the background's pixel at the screen's top-left corner. The values wrap at 256, so any value is legal,
+  and the background repeats at its edges: screen pixel (*sx*, *sy*) shows background pixel
+  ((*sx* + `x`) mod 256, (*sy* + `y`) mod 256).
+
+### The window
+
+The window is a second, unscrolled layer over the background. It covers every pixel at and to the right of its
+left edge and at and below its top edge, and shows its map from its top-left corner, wrapping at 256 pixels.
+The window is opaque: where it is shown, the background is not, and the window's pixels of value 0 show the
+window cell's own color 0.
 
 `void rc_WindowPosition(int x, int y)`
-: Places the window's top-left corner on screen. `x` below -7 counts as -7, the furthest left the hardware
-  allows. A negative `y` shifts the window's content up. A window with x ≥ 160 or y ≥ 144 is entirely off
-  screen.
+: Places the window's top-left corner at screen pixel (`x`, `y`). An `x` below -7 counts as -7. A window at
+  `x` 160 or more, or `y` 144 or more, covers nothing.
 
 `void rc_WindowShow(bool Show)`
-: Shows or hides the window. It starts hidden.
+: Shows or hides the window.
+
+The window uses the background's slots and palettes. In a DMG game, map attributes are dropped as cells are
+written ([section 16](#16-dmg-mode)).
 
 ---
 
-## 9. Sprites
+## 10. Sprites
 
-The sprite table has 40 entries, indexes 0..39. A sprite's (x, y) is the screen position of its top-left
-pixel and may be off screen.
+The sprite table holds 40 sprites, each with a position, a tile, attributes, and whether it is shown.
 
-Going over a limit behaves like the hardware:
-
-- For each scanline the table is checked in order, and only the first 10 visible sprites that cover that
-  line are drawn. The rest are dropped on that line only.
-- Only the vertical position is checked, so a sprite that is off screen horizontally still uses one of the
-  line's 10 places.
-- Hidden sprites never count.
-- Where sprites overlap, the one earlier in the table is on top.
-
-Priority against the background, per pixel:
-
-1. Find the earliest-in-table drawn sprite with a non-transparent pixel. Later sprites are ignored at this
-   pixel, even if this one ends up behind the background.
-2. If the background/window pixel value is 0, the sprite is drawn.
-3. Otherwise, if the map entry has `RC_MAP_PRIORITY` or the sprite has `RC_SPRITE_BEHIND`, the background is
-   drawn.
-4. Otherwise the sprite is drawn.
-
-Sprite attributes, combined with `|`:
-
-| Attribute | |
-|---|---|
-| `RC_SPRITE_PALETTE(n)` | sprite palette 0..7 |
-| `RC_SPRITE_SLOT1` (0x08) | use slot 1 (default slot 0) |
-| `RC_FLIP_X`, `RC_FLIP_Y` | mirror the sprite |
-| `RC_SPRITE_BEHIND` (0x80) | background pixel values 1..3 draw over this sprite |
-
-In a DMG build a sprite keeps its flips and `RC_SPRITE_BEHIND`, but there is no second bank and only two
-palettes, so `RC_SPRITE_SLOT1` is dropped as the sprite is written and the palette keeps its low bit alone:
-palette 5 becomes palette 1.
-
-In 8x16 mode a sprite uses two consecutive tiles. Bit 0 of its tile index is ignored: the top half uses
-`tile & 0xFE` and the bottom half `tile | 0x01`. `RC_FLIP_Y` flips the whole 8x16 sprite, swapping the
-halves.
+| Bits | Name | Meaning |
+| --- | --- | --- |
+| 0 to 2 | `RC_SPRITE_PALETTE(n)` | The sprite palette, 0 to 7 |
+| 3 | `RC_SPRITE_SLOT1` | The tile is in slot 1 |
+| 4 | | Unused |
+| 5 | `RC_FLIP_X` | The sprite is mirrored left to right |
+| 6 | `RC_FLIP_Y` | The sprite is mirrored top to bottom |
+| 7 | `RC_SPRITE_BEHIND` | The sprite is behind background and window pixels of value 1 to 3 |
 
 `void rc_SpriteSize(int Size)`
-: Sets the size of all sprites: `RC_SPRITE_8X8` or `RC_SPRITE_8X16`.
+: Makes every sprite `RC_SPRITE_8X8` (8 by 8 pixels) or `RC_SPRITE_8X16` (8 by 16).
 
 `void rc_SpriteSet(int Sprite, int x, int y, uint8_t Tile, uint8_t Attr)`
-: Sets every field of a sprite and makes it visible. `x` and `y` are clamped to -32768..32767.
+: Sets sprite `Sprite`, 0 to 39, and shows it.
 
-`void rc_SpriteMove(int Sprite, int x, int y)`, `void rc_SpriteTile(int Sprite, uint8_t Tile)`,
-`void rc_SpriteAttr(int Sprite, uint8_t Attr)`
-: Change one part of a sprite. These don't change whether it is visible.
+`void rc_SpriteMove(int Sprite, int x, int y)`
+: Moves a sprite.
+
+`void rc_SpriteTile(int Sprite, uint8_t Tile)`, `void rc_SpriteAttr(int Sprite, uint8_t Attr)`
+: Change a sprite's tile or its attributes.
 
 `void rc_SpriteShow(int Sprite, bool Show)`
-: Makes a sprite visible or hidden, keeping its other fields.
+: Shows or hides a sprite.
 
 `void rc_SpritesHideAll(void)`
-: Hides all 40 sprites.
+: Hides every sprite.
+
+**Position.** (`x`, `y`) is the screen pixel of the sprite's top-left corner. A sprite may be partly or wholly
+off screen, and what is off screen is not drawn. Positions are kept from -32768 to 32767.
+
+**8 by 16 sprites** are two tiles: the tile index with its lowest bit cleared on top, and with it set below.
+`RC_FLIP_Y` mirrors the whole 16 rows.
+
+**Ten on a line.** For each line of the screen, the table is read from sprite 0 to sprite 39, and each shown
+sprite whose rows cover the line counts, wherever its `x` is, off screen included. The first ten are drawn on
+that line, and the rest are not. A hidden sprite does not count, so hiding a sprite takes it off the line and
+moving it sideways does not.
 
 ---
 
-## 10. Audio
+## 11. The picture
 
-| Channel | |
-|---|---|
-| `RC_CH1` | Pulse with frequency sweep |
-| `RC_CH2` | Pulse |
-| `RC_CH3` | Wave (32 samples of 4 bits) |
-| `RC_CH4` | Noise (15-bit or 7-bit LFSR) |
+Each pixel of the picture is decided in this order:
 
-A sound starts from an `rc_Voice` passed to `rc_AudioPlay()`. Unset fields of a C99 designated initializer
-are zero. Each channel reads only its own fields:
+1. **Background or window.** If the window is shown and covers the pixel, the window's pixel is taken;
+   otherwise the background's. Either gives a value from 0 to 3 and the cell's attributes.
+2. **Sprite.** Of the sprites drawn on the line, the one lowest in the table with a pixel of value 1 to 3 here
+   is the front sprite.
+3. **Priority.** The front sprite is shown unless the background or window pixel is 1 to 3 and either the cell
+   has `RC_MAP_PRIORITY` or the sprite has `RC_SPRITE_BEHIND`. Only the front sprite is tested: where it is
+   behind, the background shows, even over another sprite that is not.
+4. **Color.** A sprite pixel of value *v* takes color *v* − 1 of its sprite palette. A background or window
+   pixel of value *v* takes color *v* of its cell's palette.
 
-| Field | CH1 | CH2 | CH3 | CH4 | Range and meaning |
-|---|:-:|:-:|:-:|:-:|---|
-| `Period` | x | x | x | | 0..2047, higher is higher pitch |
-| `Length` | x | x | x | x | 0 = play until stopped. 1..64 (CH1, CH2, CH4) or 1..256 (CH3): plays for length/256 seconds, then stops |
-| `Volume` | x | x | | x | 0..15, starting volume |
-| `EnvDir` | x | x | | x | `RC_ENV_DOWN` or `RC_ENV_UP` |
-| `EnvPace` | x | x | | x | 0 = no envelope. 1..7: volume changes by 1 every pace/64 s, stopping at 0 or 15 |
-| `Duty` | x | x | | | `RC_DUTY_12`, `_25`, `_50`, `_75` |
-| `SweepPace` | x | | | | 0 = no sweep. 1..7: a step every pace/128 s |
-| `SweepDir` | x | | | | `RC_SWEEP_UP` or `RC_SWEEP_DOWN` |
-| `SweepShift` | x | | | | 0..7. Each step changes the period by period >> shift. 0 = no sweep |
-| `WaveLevel` | | | x | | `RC_WAVE_MUTE`, `_100`, `_50`, `_25` |
-| `NoiseWidth` | | | | x | `RC_NOISE_15BIT` or `RC_NOISE_7BIT` |
-| `NoiseShift` | | | | x | 0..15. 14 and 15 freeze the LFSR |
-| `NoiseDivisor` | | | | x | 0..7 |
+---
 
-**Pitch**, the same as the hardware, in real Hz:
+## 12. Audio
 
-- CH1, CH2: 131072 / (2048 − period) Hz
-- CH3: 65536 / (2048 − period) Hz
-- CH4 LFSR clock: 262144 / (d × 2^NoiseShift) Hz, where d = NoiseDivisor, or d = 0.5 when NoiseDivisor
-  is 0.
+The console has four channels, mixed into stereo at 44,100 samples each second.
 
-**Timing.** Sound time is counted in 44.1 kHz samples, so durations are exact in seconds and don't depend
-on the frame rate.
+| Channel | Kind | Voice fields it reads |
+| --- | --- | --- |
+| `RC_CH1` | Pulse, with sweep | `Period`, `Length` (to 64), `Volume`, `EnvDir`, `EnvPace`, `Duty`, `SweepPace`, `SweepDir`, `SweepShift` |
+| `RC_CH2` | Pulse | `Period`, `Length` (to 64), `Volume`, `EnvDir`, `EnvPace`, `Duty` |
+| `RC_CH3` | Wave | `Period`, `Length` (to 256), `WaveLevel` |
+| `RC_CH4` | Noise | `Length` (to 64), `Volume`, `EnvDir`, `EnvPace`, `NoiseWidth`, `NoiseShift`, `NoiseDivisor` |
 
-**Voices that cannot sound.** A pulse or noise voice with volume 0 and `RC_ENV_DOWN` can never make sound,
-so like the hardware it doesn't start, and any sound on that channel stops.
+A note is described by an `rc_Voice`. A channel ignores the fields it does not read, and a value out of range
+is held to the nearest legal one.
 
-**Sweep overflow.** A sweep step up that would pass period 2047 stops the channel. The check also runs when
-the note starts and after each step.
+| Field | Values | Meaning |
+| --- | --- | --- |
+| `Period` | 0 to 2047 | The pitch. A pulse channel sounds 131072 / (2048 − `Period`) Hz, and the wave channel 65536 / (2048 − `Period`) Hz. |
+| `Length` | 0 to the channel's limit | How long the note sounds, in 1/256 of a second. 0 sounds until stopped. |
+| `Volume` | 0 to 15 | The starting volume |
+| `EnvDir` | `RC_ENV_DOWN`, `RC_ENV_UP` | Whether the envelope lowers or raises the volume |
+| `EnvPace` | 0 to 7 | Every `EnvPace` / 64 of a second, the volume moves one step, stopping at 0 or 15. 0 holds it. |
+| `Duty` | `RC_DUTY_12`, `RC_DUTY_25`, `RC_DUTY_50`, `RC_DUTY_75` | The part of each cycle that is high: 12.5, 25, 50 or 75 percent |
+| `SweepPace` | 0 to 7 | Every `SweepPace` / 128 of a second, the sweep moves the period. 0 turns the sweep off. |
+| `SweepDir` | `RC_SWEEP_UP`, `RC_SWEEP_DOWN` | Whether the sweep raises or lowers the period, and so the pitch |
+| `SweepShift` | 0 to 7 | Each sweep step moves the period by `Period >> SweepShift`. 0 turns the sweep off. |
+| `WaveLevel` | `RC_WAVE_MUTE`, `RC_WAVE_100`, `RC_WAVE_50`, `RC_WAVE_25` | The wave channel's volume: silent, full, half or a quarter |
+| `NoiseWidth` | `RC_NOISE_15BIT`, `RC_NOISE_7BIT` | The noise generator's length. 7 bits repeats sooner, and sounds more like a tone. |
+| `NoiseShift` | 0 to 15 | With `NoiseDivisor`, the noise generator's rate: 262144 / (*d* × 2^`NoiseShift`) Hz, where *d* is `NoiseDivisor`, or ½ when it is 0. From 14 the generator stops, and the channel is silent. |
+| `NoiseDivisor` | 0 to 7 | See `NoiseShift` |
 
-**Mixing.** Each channel contributes equally. The panned sum is scaled by (master + 1) / 8, so master level
-0 is 1/8 volume, never silent. A DC-blocking filter then removes the constant offset, as the hardware's
-output capacitor does. Output is 16-bit stereo at 44.1 kHz; other device rates are resampled by the
-browser.
+For a pitch of *f* Hz, a pulse channel's period is 2048 − 131072 / *f*, and the wave channel's is
+2048 − 65536 / *f*. The same period sounds an octave lower on the wave channel.
 
-**Starting audio.** Browsers keep audio silent until the player interacts with the page. The SDK starts it
-on the first key press, click, touch or gamepad button.
+A note of length *L* sounds for exactly ⌈*L* × 44100 / 256⌉ samples. An upward sweep that would carry the
+period past 2047 stops the channel. The sweep tests this as the note starts, at each step and one step ahead,
+so a note may stop a step early.
 
-Panning values: `RC_PAN_OFF`, `RC_PAN_LEFT`, `RC_PAN_RIGHT`, `RC_PAN_BOTH`.
+### Functions
 
 `void rc_AudioPlay(int Channel, const rc_Voice *Voice)`
-: Starts (or restarts from its beginning) a sound on a channel.
+: Starts a note on a channel, replacing what it was playing. The note starts from the beginning of its
+  waveform, envelope, sweep and length; the channel's pan is kept. A pulse or noise note with `Volume` 0 and
+  `EnvDir` `RC_ENV_DOWN` does not start, nor does a sweep that would overflow at once.
 
 `void rc_AudioStop(int Channel)`
-: Stops a channel immediately.
+: Silences a channel.
 
 `void rc_AudioPeriod(int Channel, int Period)`
-: Changes the pitch of CH1, CH2 or CH3 without restarting the note. On CH1 this also becomes the sweep's
-  current period. Ignored for CH4.
+: Changes the period of the note on channel 1, 2 or 3 without restarting it, for slides and vibrato. On
+  channel 1 the sweep continues from the new period. Channel 4 has no period.
 
 `void rc_AudioPan(int Channel, int Pan)`
-: Sends a channel to `RC_PAN_OFF`, `_LEFT`, `_RIGHT` or `_BOTH`. Default is both.
+: Sends a channel to `RC_PAN_OFF`, `RC_PAN_LEFT`, `RC_PAN_RIGHT` or `RC_PAN_BOTH`. The pan is kept from note
+  to note.
 
 `void rc_AudioMaster(int Left, int Right)`
-: Sets master volume per side, 0..7. Level 0 is 1/8 volume. Default is 7.
+: Sets the volume of each side, 0 to 7. Level *n* is (*n* + 1) / 8 of full volume, so 0 is quiet but audible.
 
 `void rc_AudioWave(const uint8_t Wave[16])`
-: Loads the 16 bytes of Wave RAM (32 samples). The high nibble of each byte is played first. Takes effect
-  immediately, even during a note.
+: Copies 16 bytes into wave RAM: 32 samples of 4 bits, the high half of each byte first. The wave channel
+  reads wave RAM as it plays, so a change is heard at once.
 
 `bool rc_AudioActive(int Channel)`
-: True while the channel is producing sound.
+: True while a channel sounds. False once its length runs out, its sweep overflows or it is stopped, and for
+  a note that did not start.
 
-### Music
-
-The data format is in [section 12](#12-asset-data-formats).
-
-`void rc_MusicPlay(const rc_Music *Music)`
-: Starts a song from its first frame, replacing any current song. The data must stay valid while it plays.
-  Music and sound effects share the 4 channels: a later music event on a channel replaces whatever is
-  playing there.
-
-`void rc_MusicStop(void)`
-: Stops the song and silences the channels it has used.
-
-`bool rc_MusicPlaying(void)`
-: True while a song is playing.
+**The mix.** Each side adds the channels panned to it, scaled by its master volume. A filter takes out any
+constant level, so silence and steady levels settle at zero. Each channel's output is averaged over the time
+each sample covers, which keeps high pitches clean.
 
 ---
 
-## 11. Controls
+## 13. Music
 
-| Input | Keyboard 1 | Keyboard 2 | Gamepad (by position) |
-|---|---|---|---|
-| Up, Down, Left, Right | Arrow keys | W S A D | D-pad or left stick |
-| A | Z | , | Left face (Square / Xbox X) |
-| B | X | . | Bottom face (Cross / Xbox A) |
-| C | C | / | Right face (Circle / Xbox B) |
-| Start | Space | Enter | Right center (Options / Menu) |
+A song is a table of events that the library plays itself, one frame of the song each frame. Each event is a
+call to an audio function.
 
-Mappings are fixed. Both keyboard sets and up to 4 connected gamepads work together, merged into one
-controller. A stick direction counts as pressed past half of its travel.
+```c
+typedef struct rc_MusicEvent {
+    uint32_t Frame;         /* the song's frame it plays on; events are sorted by it */
+    uint8_t  Channel;       /* RC_CH1 to RC_CH4 */
+    uint8_t  Op;            /* what it does, below */
+    uint16_t Value;         /* for RC_MUSIC_PERIOD and RC_MUSIC_PAN */
+    const uint8_t *Wave;    /* for RC_MUSIC_WAVE: 16 bytes */
+    rc_Voice Voice;         /* for RC_MUSIC_PLAY */
+} rc_MusicEvent;
 
-Input is polled once per frame, so these values don't change during a frame. Each function takes one
-`RC_BTN_` value, or several joined with `|`, and returns true if any of them matches.
+struct rc_Music {
+    const rc_MusicEvent *Events;
+    uint32_t EventCount;
+    uint32_t FrameCount;    /* the song's length in frames */
+    int32_t  LoopFrame;     /* the frame it returns to at the end, or RC_MUSIC_NO_LOOP */
+};
+```
 
-| Input | Value |
-|---|---|
-| `RC_BTN_UP` | 0x01 |
-| `RC_BTN_DOWN` | 0x02 |
-| `RC_BTN_LEFT` | 0x04 |
-| `RC_BTN_RIGHT` | 0x08 |
-| `RC_BTN_A` | 0x10 |
-| `RC_BTN_B` | 0x20 |
-| `RC_BTN_START` | 0x40 |
-| `RC_BTN_C` | 0x80 |
-| `RC_BTN_ALL` | 0xFF |
-
-Opposite directions (Left/Right, Up/Down) are never active together:
-
-- The one pressed most recently is active and the other reads as not held.
-- If that one is released while the first is still down, the first becomes active again. It reads as held,
-  not as just pressed.
-- A direction that loses to its opposite does not read as just released, because the player hasn't let go.
-  It reads as just released on the frame the player really lets go.
-- If both are pressed on the very same frame, Right beats Left and Down beats Up.
-
-`bool rc_Held(int Buttons)`
-: True while the input is active.
-
-`bool rc_Pressed(int Buttons)`
-: True only on the frame the input was pressed.
-
-`bool rc_Released(int Buttons)`
-: True only on the frame the player let go of the input.
-
-`void rc_InputFeed(int Buttons)`
-: Feeds input from code. From the next poll on, exactly these inputs count as physically down and real
-  devices are ignored. The state stays until changed, so call it only when the inputs change. Opposite
-  directions follow the same rules as a real player.
-
-`void rc_InputFeedStop(void)`
-: Stops feeding input and returns to real devices.
-
----
-
-## 12. Asset data formats
-
-Art and music are converted ahead of time into C data and compiled in. The project's `tools/` export its
-art and audio as C ([`tools/README.md`](tools/README.md)). These are the formats the SDK reads.
-
-**Tiles.** A `const uint8_t` array of 16 bytes per tile. Each of the 8 rows is two bytes: first the low
-bits, then the high bits of its 8 pixels. Bit 7 is the leftmost pixel. Pixel value = (high bit << 1) | low
-bit.
-
-**Palettes.** `const rc_Color` arrays, gathered in an `rc_PaletteData`.
-
-**Maps.** A `const rc_MapEntry` array of Width × Height entries, row by row, wrapped in an `rc_MapData`
-([section 8](#8-background-and-window)).
-
-**Waves.** A `const uint8_t` array of 16 bytes, high nibble played first.
-
-**Music.** A table of timed events, sorted by frame, wrapped in an `rc_Music`.
-
-`rc_PaletteData`
-: A set of palettes: `const rc_Color *Bg` points to `BgCount`×4 colors and `const rc_Color *Sprite` to
-  `SpriteCount`×3 colors. `uint8_t BgCount` and `uint8_t SpriteCount` are 0..8.
-
-`rc_MusicEvent`
-: One event. `uint32_t Frame`: frames since the song's start; must not decrease. `uint8_t Channel`:
-  `RC_CH1`..`RC_CH4`. `uint8_t Op`: what it does (below). `uint16_t Value`: for `RC_MUSIC_PERIOD` and
-  `RC_MUSIC_PAN`. `const uint8_t *Wave`: for `RC_MUSIC_WAVE`, 16 bytes. `rc_Voice Voice`: for
-  `RC_MUSIC_PLAY`.
-
-| `Op` | Does |
-|---|---|
+| `Op` | Calls |
+| --- | --- |
 | `RC_MUSIC_PLAY` | `rc_AudioPlay(Channel, &Voice)` |
 | `RC_MUSIC_STOP` | `rc_AudioStop(Channel)` |
 | `RC_MUSIC_PERIOD` | `rc_AudioPeriod(Channel, Value)` |
 | `RC_MUSIC_PAN` | `rc_AudioPan(Channel, Value)` |
 | `RC_MUSIC_WAVE` | `rc_AudioWave(Wave)`; `Channel` is ignored |
 
-`rc_Music`
-: A song: `const rc_MusicEvent *Events`, `uint32_t EventCount`, `uint32_t FrameCount` (the song's length in
-  frames, 60 to a second) and `int32_t LoopFrame`, the frame to return to at the end, or
-  `RC_MUSIC_NO_LOOP` (-1) to end instead of looping.
+**Playing.** Each frame, before the audio is generated, the events of the song's current frame are played in
+the table's order, and the song moves on a frame. At its end, a song with a `LoopFrame` from 0 to
+`FrameCount` − 1 returns to that frame and plays on from there, events of that frame included. Any other
+`LoopFrame`, such as `RC_MUSIC_NO_LOOP`, ends the song. An event at or past `FrameCount` never plays.
+
+`void rc_MusicPlay(const rc_Music *Music)`
+: Stops any song and starts this one at its frame 0, whose events sound in the frame that called it. A song
+  that is `NULL`, has a `FrameCount` of 0, or has events but `NULL` for `Events` is not started.
+
+`void rc_MusicStop(void)`
+: Stops the song, silencing each channel it has played on.
+
+`bool rc_MusicPlaying(void)`
+: True while a song plays.
+
+**Sound effects** are notes the game plays itself, with `rc_AudioPlay()`. They share the four channels with
+the song, which has no priority over them: an effect on a channel the song uses lasts until the song's next
+event on that channel. A song that stops or ends silences the channels it has used, effects on them included.
 
 ---
 
-## 13. System clock
+## 14. Controls
 
-The console keeps the time of day, as a real-time clock would. It is read from the computer's clock, so it
-runs whether or not the game is running, and `rc_Reset()` does not touch it. It counts whole seconds in
-UTC; the time zone is not the console's to know.
+The console has a direction pad and four buttons.
 
-The library has no random number generator. A game that wants one brings its own, and can seed it from the
-clock.
+| Input | Value |
+| --- | --- |
+| `RC_BTN_UP` | `0x01` |
+| `RC_BTN_DOWN` | `0x02` |
+| `RC_BTN_LEFT` | `0x04` |
+| `RC_BTN_RIGHT` | `0x08` |
+| `RC_BTN_A` | `0x10` |
+| `RC_BTN_B` | `0x20` |
+| `RC_BTN_START` | `0x40` |
+| `RC_BTN_C` | `0x80` |
+| `RC_BTN_ALL` | `0xFF` |
 
-It also has the microcontroller's free-running counter, the system counter. The console's crystal runs at
-4,194,304 Hz; the processor clock is the crystal divided by 4, 1,048,576 Hz, and the counter counts that
-through a fixed divide-by-16 prescaler, at 65,536 counts a second. It is 16 bits wide, so it wraps from
-65,535 to 0 exactly once a second.
+The controls are read once, as each frame begins, and hold still through the frame.
 
-The counter runs in game time, not the computer's time. The library does not simulate the processor, so
-there are no instructions for the counter to measure: each frame advances it by one frame's worth of
-counts, 65,536 / 60 = 1,092.27, carrying the fraction so that a second's 60 frames add up exactly. It
-holds still during a frame, stops while the tab is hidden and the game is paused, and reads the same
-values every time the same frames run. It is cleared at power-on, and neither `rc_Reset()` nor
-`bios_Again()` restarts it. The difference of two readings, taken as `uint16_t`, is right across a wrap
-as long as they are less than a second apart.
+`bool rc_Held(int Buttons)`
+: True if any of `Buttons` is held.
+
+`bool rc_Pressed(int Buttons)`
+: True if any of `Buttons` went down this frame.
+
+`bool rc_Released(int Buttons)`
+: True if any of `Buttons` went up this frame.
+
+**Opposite directions.** When Left and Right are both down, only the one pressed more recently is held. When
+it is let go, the other is held again, without being pressed. Pressed in the same frame, Right wins over Left.
+Up and Down work the same way, and Down wins in the same frame. A direction that was held at any time since it
+went down reports released when it goes up.
+
+**After a reset**, as at the hand-over, nothing is held, and an input still down reads as pressed on the next
+frame. A game that begins on **Start** sees the press that skipped the wordmark.
+
+### The devices
+
+Every device below works at once, and their inputs are combined.
+
+| Input | Keyboard | Gamepad |
+| --- | --- | --- |
+| Up, Down, Left, Right | Arrow keys | Direction pad, or left stick past halfway |
+| A | Z | The left face button (X on an Xbox pad) |
+| B | X | The bottom face button (A on an Xbox pad) |
+| C | C | The right face button (B on an Xbox pad) |
+| Start | Space | Start (Menu on an Xbox pad) |
+
+As many as four gamepads are read.
+
+### Feeding the controls
+
+`void rc_InputFeed(int Buttons)`
+: From the next frame's read on, the controls read `Buttons` instead of the devices, with every rule above
+  applied. Each call replaces the last.
+
+`void rc_InputFeedStop(void)`
+: Returns the controls to the devices. A reset does the same.
+
+While the controls are fed, the devices are not read, so the game cannot see the player's input. Fed input
+serves for a demonstration that plays itself, and for tests.
+
+---
+
+## 15. System clock
 
 `uint32_t rc_SystemClock(void)`
-: Seconds since 1970-01-01 00:00 UTC. Calls within the same second return the same value. Returns 0 if the
-  computer has no clock to read. The count fits 32 bits until the year 2106.
+: The time of day, in seconds since the start of 1970 in UTC, from the computer's clock: 0 if the computer
+  has none. It is read when called, so it can change during a frame.
 
 `uint16_t rc_SystemCounter(void)`
-: The system counter, 0..65535. Within a second, frame n of the second reads n × 65,536 / 60, rounded
-  down: 0, 1092, 2184, ... 64443.
+: The microcontroller's free-running counter, which counts at 65,536 Hz and returns to 0 once each second.
+  It counts game time: it holds still during a frame, and the end of each frame advances it by one frame's
+  ticks, 1,092 or 1,093. In the *n*th frame of a second, counting from 0, it reads *n* × 65536 / 60, rounded
+  down: 0, 1,092, 2,184 and so on to 64,443. The seconds are counted from power-on; neither a reset nor
+  `bios_Again()` restarts them.
+
+The counter's rate comes from the crystal: 4,194,304 Hz, divided by 4 for the processor clock and by 16 for
+the counter.
 
 ---
 
-## 14. DMG mode
+## 16. DMG mode
 
-The console runs two kinds of game. A color game uses everything in this reference. A DMG game is held to
-the older machine inside this one: half the video memory, one background palette, two sprite palettes, and
-no color of its own.
-
-It is turned on by `RC_DMG` in the game's cartridge header ([section 3](#3-the-cartridge-header)).
-`bios.h` includes `rc_dev.h` after it, and each of the game's files includes `bios.h` first, so every file
-agrees; files built the two ways would size their arrays differently. `-DRC_DMG` in the compiler flags does
-the same. The library is built once and serves both kinds of game, so there is no second archive to link.
-
-What a DMG game gets:
-
-- `RC_MAX_TILES` and `RC_MAX_BANKS` 384. Tiles past the 384th do not exist.
-- `RC_BIND_SLOTS` 1. Slot 1 is the console's second VRAM bank, which a DMG game cannot see, so
-  `rc_BgBind(1, ...)` and `rc_SpriteBind(1, ...)` do nothing and `RC_MAP_SLOT1` and `RC_SPRITE_SLOT1` have no
-  effect.
-- One background palette and two sprite palettes.
-- No map attributes. `rc_MapSet()`, `rc_MapFill()` and `rc_MapLoad()` store the tile index and clear the
-  attribute byte, so a cell is one byte as it is on the hardware and `rc_MapGet()` reads back attr 0. The
-  background and the window have no per-tile palette, flip or priority. Sprites keep their flips,
-  `RC_SPRITE_BEHIND` and one palette bit.
-- Everything else is unchanged: both layers, the window, 40 sprites, 10 per scanline, the same drawing and
-  priority rules, and all four audio channels.
-
-**Shades, not colors.** A DMG game never names a color. It writes four shade selectors, 0..3, for the
-background and three for each sprite palette, and the console decides what a shade looks like. A DMG game
-fades by rewriting the selectors, never the colors. `rc_BgPalette()`, `rc_SpritePalette()` and
-`rc_PaletteLoad()` do nothing in a DMG build, and a debug build says so.
-
-**Colors.** What a shade looks like is the console's to decide: it pushes a ramp of four colors, shade 0
-first, for the background and one for each sprite palette. A reset keeps them, since they are the player's
-choice and not the game's. Until something pushes a ramp, a DMG game is shown on the DMG's own green
-screen, which is where it boots.
-
-The schemes to choose between are art, not library: an art project holds them and `tools/arted.py` exports
-them as `ART_DMG_SCHEMES`, and the cartridge header names the table the BIOS offers (`BIOS_SCHEMES`), so a
-console can offer whatever set it likes and the library never names one. A scheme that puts black at shade
-0 turns a game that clears to shade 0 dark; that is the scheme, not something for the game to work around.
-
-What pushes a ramp is the boot sequence ([section 4](#4-console-lifecycle-and-the-frame)), in the BIOS
-rather than the library. The two calls that push a ramp are firmware: a game never makes them.
-
-The three palettes hold 10 entries between them (4 + 3 + 3), which is what `RC_MAX_SCREEN_COLORS` counts.
-Three different ramps put up to 10 colors on the screen at once; one ramp through all three keeps it to
-four.
-
-`void bios__DmgInit(const char *Title)` (firmware)
-: Starts the console as a DMG game, otherwise exactly as `bios__Init()` does. The BIOS calls it in a DMG
-  build; a game never does.
+A DMG game runs on the older machine inside the console, which has half the video memory, a single palette for
+the background, two for the sprites, and four shades in place of colors. `#define RC_DMG` in the cartridge
+header makes the game a DMG game.
 
 `bool rc_Dmg(void)`
-: True once a DMG game has started the console.
+: True in a DMG game.
+
+| Part | In a DMG game |
+| --- | --- |
+| Limits | The DMG values ([section 6](#6-limits)) |
+| Slots | One slot in each group: slot 1 cannot be bound, and `RC_MAP_SLOT1` and `RC_SPRITE_SLOT1` are dropped |
+| Map cells | Attributes are dropped as cells are written: every cell uses palette 0 and slot 0, with no flips or priority |
+| Sprites | Attributes keep the flips, `RC_SPRITE_BEHIND` and bit 0 of the palette, which picks sprite palette 0 or 1 |
+| Colors | `rc_BgPalette()`, `rc_SpritePalette()` and `rc_PaletteLoad()` do nothing |
+
+### Shades
+
+A DMG pixel's value chooses a shade through a shade selector, and the shade's color comes from the scheme the
+player picked ([section 3](#3-the-cartridge-header)). The game writes the selectors, and never names a color.
 
 `void rc_DmgBgShades(int S0, int S1, int S2, int S3)`
-: Sets the four background shade selectors. Pixel value 0 takes `S0`, 1 takes `S1`, and so on. Each
-  selector is clamped to 0..3. The power-on value is 0, 1, 2, 3, the plain ramp. Does nothing outside DMG
-  mode.
+: Sets the shades of background and window pixel values 0 to 3.
 
 `void rc_DmgSpriteShades(int Palette, int S1, int S2, int S3)`
-: Sets the three shade selectors of sprite palette 0 or 1. Sprite pixel values 1..3 take `S1`..`S3`; value 0
-  stays transparent. Each selector is clamped to 0..3. Does nothing outside DMG mode.
+: Sets the shades of pixel values 1 to 3 in sprite palette 0 or 1.
 
-`void bios__DmgBgColors(const rc_Color Ramp[4])`, `void bios__DmgSpriteColors(int Palette, const rc_Color Ramp[4])` (firmware)
-: Set the colors the shades stand for: a ramp of 4, shade 0 first, for the background and one for each
-  sprite palette (0 is OBP0, 1 is OBP1). This is the console's to set and the player's to choose, so a reset
-  keeps it, and only the BIOS calls these. Do nothing outside DMG mode, or given no ramp.
+A shade out of range is held to 0 or 3. After a reset, every selector is the plain ramp, value *n* taking
+shade *n*. Outside a DMG game, both functions do nothing. Rewriting the selectors is how a DMG game fades or
+flashes.
+
+The background, sprite palette 0 and sprite palette 1 each have their own four colors, which the firmware sets
+from the scheme in use. A game without schemes is shown in the DMG's own greens, shade 0 to 3: `9BBC0F`,
+`8BAC0F`, `306230` and `0F380F`.
 
 ---
 
-## 15. Saves
+## 17. Saves
 
-A game keeps one save, as a cartridge keeps its battery-backed RAM. It holds:
+A game has one save, named by its UUID and written with its key. The save holds the game's save RAM and its
+metadata: named entries, some written by the console, that any game can read. Saves are kept in the browser's
+local storage, so games served from the same site share them, and only those can read each other's.
 
-- **Save RAM:** a block of bytes the game lays out as it likes, slots and all. Only the game that owns the
-  save can read it.
-- **Metadata:** named entries that any game can read, for one game to see what another has done. Six are
-  the console's own (below); the rest are the game's, names and values both.
+The firmware opens the save before it calls `rc_GameStart()` ([section 4](#the-hand-over)). Opening reads it
+into a working copy, which the game reads and changes; nothing is stored until the game commits it.
 
-The game declares its save in its cartridge header ([section 3](#3-the-cartridge-header)): its UUID, its
-key, the size of save RAM, and the four text settings the console writes into it. The key's first commit
-stores it, and from then on only the same key may write the save. The BIOS opens the save before it hands
-over, so by `rc_GameStart()` it is there, as cartridge RAM is.
+### What the open found
 
-**The working copy.** The open reads the save into a working copy, and the game changes only that.
-`rc_SaveCommit()` writes all of it at once, so a save is never left half-written. `rc_SaveRevert()` drops
-what was not committed, and so do a soft reset and closing the page. A reset keeps the working copy.
+| `rc_SaveState()` | Meaning | Commits |
+| --- | --- | --- |
+| `RC_SAVE_NEW` | No save yet: save RAM is zeros, and there is no metadata | Allowed |
+| `RC_SAVE_LOADED` | The save was read into the working copy | Allowed |
+| `RC_SAVE_LOCKED` | The save has another key: nothing was read | Refused |
+| `RC_SAVE_DAMAGED` | The save cannot be read: nothing was read | Refused |
+| `RC_SAVE_BAD_ID` | `BIOS_GAME_UUID` is not a UUID, or is all zeros | Refused |
+| `RC_SAVE_NOT_OPEN` | No save has been opened yet | Refused |
 
-**The console's entries.** At every hand-over the BIOS stamps six entries into the save, as printable ASCII
-text, and commits if the save is new or any of them changed, so every game that has run shows up in a
-catalog:
+When nothing was read, the working copy is empty: save RAM zeros and no metadata.
 
-| Entry | Holds |
-|---|---|
-| `title` | `BIOS_GAME_TITLE`, up to `RC_SAVE_TITLE_MAX` characters |
-| `game_id` | the save's UUID, 36 characters |
-| `game_version` | `BIOS_GAME_VERSION`, up to `RC_SAVE_VERSION_MAX` characters |
-| `company` | `BIOS_GAME_COMPANY`, up to `RC_SAVE_COMPANY_MAX` characters |
-| `platform_code` | `"RP"` for a DMG game, `"RPC"` for a color game |
-| `year` | `BIOS_GAME_YEAR`, up to `RC_SAVE_YEAR_MAX` characters |
+### Functions
 
-Longer text is cut short, and any character outside space..`~` becomes `?`. A game reads these like any
-other entry but cannot set or clear them, and they keep `RC_SAVE_RESERVED_ENTRIES` entries and
-`RC_SAVE_RESERVED_BYTES` bytes of their own. A save of size 0 holds these six and nothing else: no save RAM
-and no entries of the game's.
+`int rc_SaveState(void)`
+: What the open found, above.
 
-**Errors.** Unlike the rest of the SDK, `rc_SaveCommit()` and `rc_SaveMetaSet()` report failure, because
-storage can really refuse: a browser can turn it off, or run out of room for it. `rc_SaveState()` says what
-the open found.
+`void *rc_SaveData(void)`
+: The working copy of save RAM, `rc_SaveSize()` bytes. Only those bytes are saved.
 
-**Where saves are kept.** In the browser's local storage, one item named `rc.save.<uuid>` per game, shared
-by every game served from the same site. Each is text, one field to a line, which a catalog outside the
-console can read:
+`int rc_SaveSize(void)`
+: The bytes of save RAM: `BIOS_SAVE_SIZE`, made legal ([section 3](#3-the-cartridge-header)). 0 until a save
+  is open.
+
+`void rc_SaveRevert(void)`
+: Drops the changes made since the last commit, reading the stored save into the working copy again. It does
+  nothing when commits are refused.
+
+`bool rc_SaveMetaSet(const char *Name, const void *Data, int Size)`
+: Sets the entry `Name` in the working copy to `Size` bytes of `Data`, replacing an entry of that name. False,
+  changing nothing, if the save has no save RAM, if the name is not legal or is one of the console's, if
+  `Size` is negative or `Data` is `NULL` with a `Size` above 0, or if it does not fit: the game's entries
+  together are at most 26 entries and 868 bytes.
+
+`void rc_SaveMetaClear(const char *Name)`
+: Removes the entry `Name` from the working copy. The console's entries cannot be removed.
+
+`bool rc_SaveCommit(void)`
+: Stores the working copy, replacing the stored save whole. False if commits are refused, if the stored save
+  has another key by now or can no longer be read, or if the browser refuses to store it, as when its storage
+  is full or turned off.
+
+`bool rc_SaveExists(const char *Uuid)`
+: True if a save is stored under `Uuid`, whichever game it belongs to.
+
+`int rc_SaveMetaGet(const char *Uuid, const char *Name, void *Out, int Size)`
+: Reads the entry `Name` of the save stored under `Uuid`, any game's, this game's included. It copies at most
+  `Size` bytes to `Out` and returns the entry's whole length, or -1 if there is no such save or entry or it
+  cannot be read. With `Out` `NULL` or `Size` 0, it returns the length alone. It reads what is stored, so this
+  game's changes since its last commit are not seen.
+
+An entry's name is 1 to 31 characters of `a` to `z`, `0` to `9`, `_` and `-`. Its value is any bytes, empty
+included.
+
+### The console's entries
+
+At the hand-over, the console writes six entries into every save, and commits them if any changed. A game
+reads them with `rc_SaveMetaGet()`, but cannot set them. Their values are text, without a closing zero.
+
+| Entry | Value |
+| --- | --- |
+| `title` | `BIOS_GAME_TITLE` |
+| `game_id` | The save's UUID, in lowercase |
+| `game_version` | `BIOS_GAME_VERSION` |
+| `company` | `BIOS_GAME_COMPANY` |
+| `platform_code` | `RPC` for a color game, `RP` for a DMG game |
+| `year` | `BIOS_GAME_YEAR` |
+
+**A change of size.** A save stored with another size of save RAM loads what fits, and the next commit stores
+it at the new size. A game with save size 0 drops the game's own entries as the save is read.
+
+**What is lost.** Changes not committed are lost at `bios_Again()`, which reopens the save, and when the page
+is closed.
+
+### The stored form
+
+A save is stored in local storage under the name `rc.save.` followed by its UUID in lowercase, as text, one
+field to a line:
 
 ```
 RCSAVE 1
-id <the UUID, lowercase>
-key <the key, 4 hex digits>
-data <save RAM, base64>
-meta <name> <the value, base64>     (one line per entry)
+id 3f2a9c1e-7b4d-4e8a-9c21-5d6e7f809a1b
+key 5a3c
+data <the save RAM, in base64>
+meta title <the value, in base64>
+meta hiscore <the value, in base64>
 ```
 
-**What the key does not do.** It stops one game writing over another's save through these calls, by
-mistake or with a copied UUID. It is not security: 65,536 keys take no time to try, and any script on the
-same site can change local storage directly.
-
-**Metadata names** are 1..`RC_SAVE_NAME_MAX` characters of a-z, 0-9, `_` and `-`. A save holds up to
-`RC_SAVE_META_ENTRIES` entries, whose values add up to at most `RC_SAVE_META_BYTES`, the console's
-included.
-
-What the open found, as `rc_SaveState()` returns it:
-
-| State | |
-|---|---|
-| `RC_SAVE_NEW` | no save yet: save RAM is zeros, there is no metadata |
-| `RC_SAVE_LOADED` | the save was read into the working copy |
-| `RC_SAVE_LOCKED` | the save has another key: nothing was read, commits fail |
-| `RC_SAVE_DAMAGED` | the save can't be read: nothing was read, commits fail |
-| `RC_SAVE_BAD_ID` | the UUID is not one: commits fail |
-| `RC_SAVE_NOT_OPEN` | nothing is open yet |
-
-`int bios__SaveOpen(const char *Uuid, uint16_t Key, int Size)` (firmware)
-: Opens the game's save and reads it into the working copy, dropping whatever was open before. The BIOS
-  calls it at every hand-over with the cartridge header's values; a game never does. `Uuid` is the
-  36-character form, in any case; the all-zero UUID is not one. `Size` is the size of save RAM: 0, or a
-  power of two from `RC_SAVE_SIZE_MIN` to `RC_SAVE_SIZE_MAX`, and any other size counts as the next one up,
-  or as the largest. A save kept at another size keeps what fits of its save RAM, and the rest starts as
-  zeros. Returns an `RC_SAVE_` value.
-
-`bool bios__SaveStamp(const char *Title, const char *Version, const char *Company, const char *Year)` (firmware)
-: Writes the console's six entries into the working copy. True if the save is new or any entry changed, and
-  so needs a commit. Does nothing, and returns false, unless the save could be written. The BIOS calls it at
-  every hand-over; a game never does.
-
-`int rc_SaveState(void)`
-: What the open found: an `RC_SAVE_` value. It stays as it was after a commit, so a game can tell its first
-  run from the rest.
-
-`void *rc_SaveData(void)`
-: The working copy's save RAM: `rc_SaveSize()` bytes, zeros until something is read or written. Never
-  `NULL`.
-
-`int rc_SaveSize(void)`
-: The size of save RAM: `BIOS_SAVE_SIZE`, which may be 0.
-
-`void rc_SaveRevert(void)`
-: Throws away the working copy's changes since the last commit, reading the save back as it is stored.
-
-`bool rc_SaveMetaSet(const char *Name, const void *Data, int Size)`
-: Sets one of the game's metadata entries in the working copy to `Size` bytes of `Data`, replacing an entry
-  of the same name. Size 0 is an entry with no bytes. False, changing nothing, in a save of size 0, for a
-  name that is not legal or is one of the console's, or when it does not fit in what the console's entries
-  leave.
-
-`void rc_SaveMetaClear(const char *Name)`
-: Removes one of the game's metadata entries from the working copy, if there is one. The console's entries
-  stay.
-
-`bool rc_SaveCommit(void)`
-: Writes the working copy as the save, all at once. False, writing nothing, if the open did not find
-  `RC_SAVE_NEW` or `RC_SAVE_LOADED`, if the save has since been written with another key, or if storage
-  refused.
-
-`bool rc_SaveExists(const char *Uuid)`
-: True if a save is stored under `Uuid`, whatever its key.
-
-`int rc_SaveMetaGet(const char *Uuid, const char *Name, void *Out, int Size)`
-: Reads a metadata entry of any game's save, as last committed, copying at most `Size` bytes of it to
-  `Out`. Returns the entry's full length, or -1 if there is no such save or entry. With `Out` `NULL` it only
-  returns the length.
+The first line is `RCSAVE 1`. The `id` line must match the name, and the `key` line holds four hexadecimal
+digits. A save missing either line, or with a line that cannot be read, is damaged. Lines may end in a
+carriage return, and other lines are ignored.
 
 ---
 
-## 16. Debug
+## 18. Debug
 
-Debug is turned on from the command line, for the whole build: `-DRC_DEBUG` for every file, the BIOS's
-included. It is not set in a source file, because every file of a game, and the BIOS built in with it, has
-to agree. It is checked with `#ifdef`, so any definition counts, even `-DRC_DEBUG=0`. Rebuild from clean
-when switching, so no object file is left built the other way.
+A game built with `RC_DEBUG` defined is a debug build. Define it for every file of the game, `bios.c`
+included, with `-DRC_DEBUG`, and rebuild every file when changing between builds. The library is the same in
+both builds: it is never built with `RC_DEBUG`.
 
-With `RC_DEBUG`:
+**Checks.** Calls to the library's functions are checked before they run, for indexes and values out of range,
+`NULL` data, banks larger than the video memory, tiles and maps that do not fit, music events out of order and
+a loop frame outside the song, button masks with bits outside the eight inputs, DMG functions in a color game,
+color functions in a DMG game, and attributes a DMG game drops. A check that fails prints a warning to the
+browser's console with the file and line of the call:
 
-- Every SDK call with a limit is replaced by a checked version that prints a warning with your file and line
-  when it goes over that limit, then does exactly what the normal function does. Each different warning
-  prints once per source line, and `rc_Usage.Warnings` counts every occurrence.
-- The console log reports the sprites dropped, whenever that set changes.
-- An on-screen panel shows usage against each limit, each audio channel, and the 8 inputs. It draws over the
-  window, never into the 160x144 picture, so `rc_DebugPixel()` is unaffected. It starts shown; turn it off
-  with `rc_DebugOverlay(false)`.
-- The `rc_Debug*` functions return real data.
+```
+[rc] game.c:42: sprite 40 is outside 0..39
+```
 
-Without `RC_DEBUG`, the `rc_Debug*` functions still compile but do nothing and report zeros, so debug calls
-can be left in a release build.
+The call then runs as it would in a release build. Each warning is printed once for each place and text. After
+256 different warnings, the rest are only counted. A reset clears the count.
 
-Per-frame values describe the most recently completed frame.
+**Dropped sprites.** Whenever the set of sprites dropped by the ten-on-a-line rule changes, it is printed:
 
-`rc_Usage`, usage against each limit:
+```
+[rc] frame 1200: 2 sprite(s) dropped by the 10-per-line limit: 11 (8 lines) 12 (8 lines)
+[rc] frame 1260: no sprites dropped
+```
 
-| Field | |
-|---|---|
-| `int Banks` | banks in the layout, of `RC_MAX_BANKS` |
-| `int TilesReserved` | tiles in all banks, of `RC_MAX_TILES` |
-| `int TilesLoaded` | tiles written and not cleared, of `RC_MAX_TILES` |
-| `int BgTilesBound` | distinct tiles reachable, of `RC_MAX_BG_TILES` |
-| `int SpriteTilesBound` | distinct tiles reachable, of `RC_MAX_SPRITE_TILES` |
-| `int SpritesVisible` | visible table entries, of `RC_MAX_SPRITES` |
-| `int BusiestLine` | scanline with the most sprites covering it, or -1 |
-| `int BusiestLineSprites` | how many cover it (may exceed 10) |
-| `int SpritesDropped` | sprites dropped on at least one line |
-| `int PaletteColorsShown` | palette entries on screen, of `RC_MAX_SCREEN_COLORS` |
-| `uint32_t Warnings` | limit warnings since the last reset |
+**The panel.** A panel at the top-left of the page shows the frame count, the banks, tiles, sprites, busiest
+line, dropped sprites, colors and warnings, each channel's frequency, volume and pan, and the inputs held. It
+is shown from the start.
 
-`rc_LineInfo`, which sprites cover one scanline:
+### Functions
 
-| Field | |
-|---|---|
-| `int Covering` | visible sprites covering the line |
-| `int DrawnCount` | 0..10 |
-| `int DroppedCount` | `Covering` − `DrawnCount` |
-| `uint8_t Drawn[10]` | sprite indexes, in table order |
-| `uint8_t Dropped[40]` | sprite indexes, in table order |
-
-`rc_ChannelInfo`, what an audio channel is playing right now:
-
-| Field | |
-|---|---|
-| `bool Active` | |
-| `int Period` | current period, after any sweep |
-| `float FrequencyHz` | tone frequency, or LFSR clock on CH4 |
-| `int Volume` | current envelope volume (CH1, CH2, CH4) |
-| `int Duty` | CH1, CH2 |
-| `int EnvDir`, `int EnvPace` | |
-| `int LengthLeft` | 1/256 s ticks left, 0 = no length limit |
-| `int Pan` | `RC_PAN_...` |
-| `int SweepPace`, `int SweepDir`, `int SweepShift` | CH1 |
-| `int WaveLevel` | CH3 |
-| `int NoiseWidth`, `int NoiseShift`, `int NoiseDivisor` | CH4 |
-
-`rc_InputInfo`, the 8 inputs this frame as `RC_BTN_` bitmasks:
-
-| Field | |
-|---|---|
-| `uint8_t Held` | active inputs, after opposite-direction rules |
-| `uint8_t Pressed` | |
-| `uint8_t Released` | |
-| `uint8_t Physical` | physically down, before opposite-direction rules |
+The reports on sprites, lines, colors and pixels describe the picture last composed: called during a frame,
+they describe the frame before.
 
 `void rc_DebugUsage(rc_Usage *Out)`
-: Fills `Out` with usage against each limit.
+: The use of the console's resources.
+
+```c
+typedef struct rc_Usage {
+    int Banks;                  /* banks in the layout */
+    int TilesReserved;          /* tiles in all the banks */
+    int TilesLoaded;            /* tiles loaded and not cleared */
+    int BgTilesBound;           /* different tiles the background slots reach */
+    int SpriteTilesBound;       /* different tiles the sprite slots reach */
+    int SpritesVisible;         /* sprites shown */
+    int BusiestLine;            /* the line with the most sprites covering it, or -1 */
+    int BusiestLineSprites;     /* how many cover it, which may be more than 10 */
+    int SpritesDropped;         /* sprites dropped on at least one line */
+    int PaletteColorsShown;     /* palette colors on screen */
+    uint32_t Warnings;          /* warnings since the last reset */
+} rc_Usage;
+```
 
 `void rc_DebugLine(int Line, rc_LineInfo *Out)`
-: Fills `Out` with the sprites drawn and dropped on scanline 0..143.
+: The sprites on one line of the screen.
 
-`int rc_DebugDropped(int Out[RC_MAX_SPRITES])`
-: Writes the indexes of sprites dropped on at least one line, ascending, and returns how many. `Out` must
-  hold `RC_MAX_SPRITES` ints.
+```c
+typedef struct rc_LineInfo {
+    int Covering;               /* shown sprites covering the line */
+    int DrawnCount;             /* 0 to 10 */
+    int DroppedCount;           /* Covering - DrawnCount */
+    uint8_t Drawn[10];          /* sprite numbers, in table order */
+    uint8_t Dropped[40];        /* sprite numbers, in table order */
+} rc_LineInfo;
+```
+
+`int rc_DebugDropped(int Out[40])`
+: Writes the numbers of the sprites dropped on any line, and returns how many.
 
 `int rc_DebugSpriteDroppedLines(int Sprite)`
-: The number of scanlines on which this sprite was dropped.
+: The lines on which a sprite was dropped.
 
 `void rc_DebugChannel(int Channel, rc_ChannelInfo *Out)`
-: Fills `Out` with what a channel is playing.
+: A channel's state.
+
+```c
+typedef struct rc_ChannelInfo {
+    bool  Active;
+    int   Period;               /* the period now, after any sweep */
+    float FrequencyHz;          /* the pitch, or the noise generator's rate on channel 4 */
+    int   Volume;               /* the envelope's volume now: channels 1, 2 and 4 */
+    int   Duty;                 /* channels 1 and 2 */
+    int   EnvDir;
+    int   EnvPace;
+    int   LengthLeft;           /* 1/256 s left; 0 for no length */
+    int   Pan;
+    int   SweepPace;            /* channel 1 */
+    int   SweepDir;             /* channel 1 */
+    int   SweepShift;           /* channel 1 */
+    int   WaveLevel;            /* channel 3 */
+    int   NoiseWidth;           /* channel 4 */
+    int   NoiseShift;           /* channel 4 */
+    int   NoiseDivisor;         /* channel 4 */
+} rc_ChannelInfo;
+```
 
 `void rc_DebugInput(rc_InputInfo *Out)`
-: Fills `Out` with this frame's input state.
+: The inputs this frame.
+
+```c
+typedef struct rc_InputInfo {
+    uint8_t Held;               /* held, after the opposite-direction rule */
+    uint8_t Pressed;
+    uint8_t Released;
+    uint8_t Physical;           /* down on the devices, before that rule */
+} rc_InputInfo;
+```
 
 `rc_Color rc_DebugPixel(int x, int y)`
-: The 15-bit color of a composed pixel, or 0 if off screen.
+: The color of a pixel of the picture, or 0 off screen.
 
 `const int16_t *rc_DebugAudio(void)`
-: The last frame's audio: `RC_AUDIO_FRAME_SAMPLES` stereo pairs (1,470 `int16_t` values, left first). Valid
-  until the next frame. `NULL` without `RC_DEBUG`.
+: The last frame's audio: 735 stereo samples, left first, 1,470 values in all, until the next frame.
 
 `void rc_DebugOverlay(bool Show)`
-: Shows or hides the on-screen debug panel. It starts shown.
+: Shows or hides the panel.
 
 `void rc_DebugPrint(void)`
-: Prints usage, dropped sprites, channels and inputs to the console.
+: Prints the panel's report, and the dropped sprites, to the browser's console.
+
+Without `RC_DEBUG`, these functions do nothing and report zeros, and `rc_DebugAudio()` returns `NULL`. They
+cost nothing, and can stay in a release build.
 
 ---
 
-## 17. Building the SDK
+## 19. Building the SDK
 
 ### Requirements
 
-- [Emscripten](https://emscripten.org/) (`emcc`, `emar`) on your `PATH`
-- GNU Make and `git`, and `tar`, `gzip` and `lzip` for `make dist`
-- Python 3 with tkinter, for the editors
-
-On Windows, run the build from a POSIX shell such as Git Bash or MSYS2.
+- Emscripten (`emcc` and `emar`) on the `PATH`
+- GNU Make, `git`, and `tar`
+- `gzip` and `lzip`, for `make dist`
 
 ### Targets
 
-Run `make` in `sdk/`. The paths in this section, other than the repository layout, are relative to it.
-
-The first build looks for `lib/raylib/libraylib.web.a`. If it is missing it builds raylib 6.0 from
-`vendor/raylib`, cloning it from GitHub when that folder does not exist either.
+Run `make` at the root of the repository. The paths in this section are relative to it.
 
 | Target | What it does |
 | --- | --- |
-| `make` / `make release` | Full build into `rcsdk-v1.0.0/`: raylib, librc, their headers and the BIOS |
-| `make rcsdk` | Builds `librc.a` only |
-| `make raylib` | Fetches and builds raylib for the web |
-| `make dist` | Packs the SDK as `rcsdk-v1.0.0.tar`, `rcsdk-v1.0.0.tar.gz` and `rcsdk-v1.0.0.tar.lz` |
-| `make clean` | Removes intermediate files and the SDK folder, keeps raylib |
-| `make distclean` | Removes everything built or downloaded, and the packed SDK |
+| `make`, `make release` | Builds raylib if needed, then the library, and puts the package together in `rcsdk-v1.0.0/` |
+| `make rcsdk` | Builds the library alone, as `build/librc.a` |
+| `make raylib` | Builds raylib for the web, as `lib/raylib/libraylib.web.a`, with its header in `inc/raylib/` |
+| `make dist` | Packs the package as `rcsdk-v1.0.0.tar`, `rcsdk-v1.0.0.tar.gz` and `rcsdk-v1.0.0.tar.lz` |
+| `make clean` | Removes `build/` and the package, keeping raylib |
+| `make distclean` | Removes everything built or fetched: also `lib/`, `inc/raylib/`, `vendor/` and the packs |
 
-> **Note:** make reads `.RECIPEPREFIX` as a single byte, so `sdk/GNUmakefile` must stay in ISO 8859-1
-> (Windows-1252). If `make` fails with "permission denied", check that your editor has not re-saved it as
-> UTF-8. `.gitattributes` keeps the encoding in the repository.
+raylib is built only when `lib/raylib/libraylib.web.a` is missing, from its source in `vendor/raylib/`. When
+that is missing too, raylib 6.0 is fetched from GitHub with `git`. The library is compiled with
+`-std=c99 -Wall -Wextra -O2`.
 
-### SDK layout
+> **Note:** make reads `.RECIPEPREFIX` as a single byte, so `GNUmakefile` must stay in ISO 8859-1
+> (Windows-1252). If `make` fails with "permission denied", check that your editor has not saved it as UTF-8.
+> `.gitattributes` keeps the encoding in the repository.
+
+### The package
 
 ```
 rcsdk-v1.0.0/
@@ -1024,21 +1040,21 @@ rcsdk-v1.0.0/
 ├── lib/
 │   ├── rcsdk/librc.a
 │   └── raylib/libraylib.web.a
-└── bios/
-    └── bios.c
+├── bios/
+│   └── bios.c
+├── README.md
+├── USAGE.md
+├── GUIDE.md
+└── LICENSE
 ```
 
-The documentation and the editors are not part of the SDK folder; they stay in the repository.
-
-### Repository layout
+### The repository
 
 | Path | Contents |
 | --- | --- |
+| `GNUmakefile` | The SDK's build |
+| `inc/rc_dev.h` | The library's header |
+| `src/` | The library's source: `core.c`, `display.c`, `dmg.c`, `audio.c`, `input.c`, `clock.c`, `save.c`, and `platform.c`, the one file that uses raylib and the browser; `internal.h` is shared between them |
+| `bios/` | The firmware: `bios.c` and `bios.h` |
 | `README.md`, `USAGE.md`, `GUIDE.md`, `LICENSE` | The introduction, this reference, the guide and the license |
-| `tools/` | Art and audio editors ([`tools/README.md`](tools/README.md)) |
-| `sdk/GNUmakefile` | The SDK's build |
-| `sdk/inc/rc_dev.h` | The library's header |
-| `sdk/src/` | SDK source: `core.c`, `display.c`, `dmg.c`, `audio.c`, `input.c`, `clock.c`, `save.c`, `platform.c` |
-| `sdk/bios/` | The BIOS a game builds in, `bios.c` and `bios.h`: `main()`, the logo and the scheme picker, and the save's open and stamp |
-| `sdk/vendor/`, `sdk/lib/`, `sdk/inc/raylib/`, `sdk/build/` | raylib source, built libraries, raylib's header and intermediate files (generated, not tracked) |
-| `sdk/rcsdk-v1.0.0/` | The built SDK (generated, not tracked) |
+| `build/`, `lib/`, `inc/raylib/`, `vendor/`, `rcsdk-v1.0.0/` | Built and fetched files, which git ignores |

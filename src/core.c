@@ -48,8 +48,7 @@ void bios__Init(const char *Title)
     rc_Reset();
 }
 
-/* The same, for a game built with RC_DMG. The mode is set first so that the
- * reset inside starts the console with the scheme's shades, not black. */
+/* The same for RC_DMG. The mode is set first so the reset applies the shades. */
 void bios__DmgInit(const char *Title)
 {
     rc__DmgModeSet();
@@ -100,9 +99,8 @@ void rc__RunGameFrame(void)
     rc__FrameEnd();
 }
 
-/* Outside a frame it starts the loop, which never returns in the browser. Inside
- * one it only switches the frame function, from the next frame on: the boot
- * sequence hands over this way, and a game can change frame functions. */
+/* Outside a frame, starts the loop. Inside one, switches the frame function
+ * from the next frame on. */
 void rc_Run(rc_FrameFn Frame, void *User)
 {
     if (!Frame || !Windowed) return;
@@ -169,7 +167,7 @@ static int InputText(char *Out, int Size, uint8_t Held)
                     Held & RC_BTN_START ? "START" : "-----");
 }
 
-/* Writes the report used by both the on-screen panel and rc_DebugPrint. */
+/* Writes the report for the panel and rc_DebugPrint. */
 static int WriteReport(char *Out, int Size)
 {
     rc_Usage u;

@@ -1,7 +1,5 @@
-/* rc_dev.h - the Roswell Color library's header (v2.0.0).
- *
- * A game includes bios.h, which includes this file after its cartridge header.
- * USAGE.md is the reference for everything declared here; GUIDE.md has examples.
+/* rc_dev.h - the Roswell Color library's header. Included by bios.h after the
+ * cartridge header.
  */
 
 #ifndef RC_DEV_H
@@ -71,19 +69,17 @@
 #define RC_SAVE_META_ENTRIES        32  /* metadata entries in a save */
 #define RC_SAVE_META_BYTES        1024  /* their values, all together */
 #define RC_SAVE_NAME_MAX            31  /* characters in an entry's name */
-#define RC_SAVE_RESERVED_ENTRIES     6  /* of those entries, the console's own */
-#define RC_SAVE_RESERVED_BYTES     156  /* of those bytes, kept for the console's */
-#define RC_SAVE_TITLE_MAX           63  /* characters in the console's entries */
+#define RC_SAVE_RESERVED_ENTRIES     6  /* of those entries, reserved */
+#define RC_SAVE_RESERVED_BYTES     156  /* of those bytes, reserved */
+#define RC_SAVE_TITLE_MAX           63  /* characters in the reserved entries */
 #define RC_SAVE_VERSION_MAX         15
 #define RC_SAVE_COMPANY_MAX         31
 #define RC_SAVE_YEAR_MAX             8
 
-/* DMG mode: what a DMG game reaches of the same machine.
- * 384 tiles of data (6 KB) plus two 32x32 maps of tile indexes alone (2 KB)
- * is 8 KB, which is one of the console's two VRAM banks. */
+/* DMG mode */
 #define RC_DMG_MAX_TILES           384
 #define RC_DMG_MAX_BANKS           384
-#define RC_DMG_BIND_SLOTS            1  /* slot 1 is the second VRAM bank */
+#define RC_DMG_BIND_SLOTS            1
 #define RC_DMG_MAX_BG_TILES        256
 #define RC_DMG_MAX_SPRITE_TILES    256
 #define RC_DMG_BG_PALETTES           1  /* BGP */
@@ -91,9 +87,7 @@
 #define RC_DMG_MAX_SCREEN_COLORS    10  /* 4 background + 3 + 3 sprite */
 #define RC_DMG_SHADES                4  /* shade selectors 0..3 */
 
-/* In a DMG build the shared names take the DMG values, so game code that
- * sizes its own arrays from RC_MAX_TILES and its like ports between the two
- * kinds of game unchanged. */
+/* In a DMG build the shared names take the DMG values. */
 #ifdef RC_DMG
 #undef  RC_MAX_TILES
 #undef  RC_MAX_BANKS
@@ -486,7 +480,7 @@ static inline void rc_DebugPrint(void) { rc__DbgPrint(); }
 #define RC__BANK(b) \
     RC__WARN_IF((b) < 0 || (b) >= (rc_BankCount)(), "bank %d doesn't exist (%d banks set up)", (b), (rc_BankCount)())
 
-/* What one build has and the other does not. */
+/* Calls that exist in only one kind of build. */
 #ifdef RC_DMG
 #define RC__DMG_ONLY(Name)      ((void)0)
 #define RC__DMG_NO_COLOR(Name) \

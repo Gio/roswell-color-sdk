@@ -1,11 +1,6 @@
 /* audio.c - the four channels, music player and stereo mixer.
- *
- * Channel timers run on a 2,097,152 Hz clock, the rate that makes every channel
- * period a whole number of ticks. Each output sample averages a channel's level
- * over the exact time that sample covers, so high pitches don't alias badly.
- *
- * Time unit: one output sample is CLOCK units and one clock tick is RATE units,
- * so all timer arithmetic stays exact.
+ * Time unit: one sample is CLOCK units, one clock tick RATE units. Each sample
+ * averages a channel's level over the time it covers.
  */
 
 #include <string.h>
@@ -176,8 +171,7 @@ static uint32_t Waveform(int Index, ChannelState *c)
     return (uint32_t)Sum;
 }
 
-/* Renders one sample, then advances length, envelope and sweep. A note of
- * length L therefore sounds for exactly ceil(L * 44100 / 256) samples. */
+/* Renders one sample, then advances length, envelope and sweep. */
 static uint32_t Render(int Index, ChannelState *c)
 {
     uint32_t Out;
@@ -313,7 +307,7 @@ static void MusicTick(void)
     const rc_Music *m = Song;
     if (!m) return;
 
-    /* The end is handled on the following frame, so the last frame still sounds. */
+    /* The end is handled next frame, so the last frame sounds. */
     if (MusicFrame >= m->FrameCount) {
         if (m->LoopFrame < 0 || (uint32_t)m->LoopFrame >= m->FrameCount) {
             rc_MusicStop();

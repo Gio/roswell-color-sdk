@@ -14,7 +14,7 @@
 #    make clean             cleans built and intermediate files (keeps raylib)
 #    make distclean         cleans all built and imported files
 #
-#  Layout: [with sdk/ as top-level]
+#  Layout:
 #    bios/                  BIOS (bios.c, bios.h)
 #    inc/                   development header (rc_dev.h)
 #    src/                   SDK source
@@ -159,6 +159,7 @@ release: rcsdk raylib
 » cp $(RAYLIB_HEADER) $(sdkDir)/$(rayINC)
 » cp $(biosDir)/bios.c $(sdkBios)
 » cp $(biosDir)/bios.h $(sdkDir)/inc
+» cp LICENSE README.md USAGE.md GUIDE.md $(sdkDir)
 
 # Distribution
 .PHONY: dist

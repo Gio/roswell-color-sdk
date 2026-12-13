@@ -39,7 +39,7 @@ static uint64_t     ColorsShown;
 
 static int Clamp16(int v) { return v < -32768 ? -32768 : v > 32767 ? 32767 : v; }
 
-/* A DMG game reaches half the machine. See USAGE.md section 14. */
+/* DMG mode narrows these. */
 static int MaxTiles(void)     { return rc_Dmg() ? RC_DMG_MAX_TILES : RC_MAX_TILES; }
 static int MaxBanks(void)     { return rc_Dmg() ? RC_DMG_MAX_BANKS : RC_MAX_BANKS; }
 static int BindSlots(void)    { return rc_Dmg() ? RC_DMG_BIND_SLOTS : RC_BIND_SLOTS; }
@@ -57,8 +57,7 @@ void rc__DisplayLimits(rc__Limits *Out)
     Out->ScreenColors    = rc_Dmg() ? RC_DMG_MAX_SCREEN_COLORS : RC_MAX_SCREEN_COLORS;
 }
 
-/* A DMG cell is the tile index alone: the attribute byte is in the VRAM bank a
- * DMG game cannot see, so it is dropped as the cell is written. */
+/* A DMG cell is the tile index alone: the attribute byte is dropped. */
 static rc_MapEntry MaskEntry(rc_MapEntry e)
 {
     if (rc_Dmg()) e.Attr = 0;
@@ -92,8 +91,8 @@ void rc__DisplayReset(void)
     memset(LineOrder, 0, sizeof LineOrder);
     memset(DroppedLines, 0, sizeof DroppedLines);
     ColorsShown = 0;
-    rc__DmgApply();             /* DMG mode: the shades reach the palettes */
-    rc__DisplayCompose();       /* start from the power-on picture */
+    rc__DmgApply();
+    rc__DisplayCompose();
     ColorsShown = 0;
 }
 
@@ -113,7 +112,7 @@ void rc__DisplaySpriteColors(int Palette, const rc_Color *Colors)
     for (i = 0; i < RC_SPRITE_PALETTE_COLORS; i++) SprPal[Palette][i] = Colors[i] & 0x7FFF;
 }
 
-/* A DMG game names no colors: it sets shades and the scheme supplies the rest. */
+/* Ignored in DMG mode, which sets shades instead. */
 void rc_BgPalette(int Palette, const rc_Color Colors[RC_BG_PALETTE_COLORS])
 {
     if (rc_Dmg()) return;

@@ -1,5 +1,5 @@
 /* platform.c - browser window, picture output, audio device, input devices and
- * save storage. This is the only SDK file that uses raylib or Emscripten. */
+ * save storage. The only SDK file that uses raylib or Emscripten. */
 
 #ifndef __EMSCRIPTEN__
 #error "The Roswell Color SDK targets WebAssembly. Build it with emcc."
@@ -33,10 +33,8 @@ static uint32_t RingRead, RingCount;
 static bool     Buffering = true;
 static float    HoldL, HoldR;
 
-/* Sizes the canvas to the page, tracks its true device-pixel size so whole-number
- * scaling stays sharp on high-DPI displays, stops the game keys from scrolling
- * the page or opening quick find, and starts audio on any user gesture (the
- * audio library alone only listens for clicks and touches). */
+/* Sizes the canvas to the page in device pixels, keeps the game keys from
+ * scrolling the page, and starts audio on any key, click or touch. */
 EM_JS(void, rc_JsSetup, (void), {
     var canvas = Module.canvas;
     var style = document.createElement('style');
@@ -50,7 +48,7 @@ EM_JS(void, rc_JsSetup, (void), {
         Module.rcPixelW = Math.max(1, w | 0);
         Module.rcPixelH = Math.max(1, h | 0);
     };
-    /* Checked every frame, so a resize never depends on the observer firing. */
+    /* Checked every frame, in case the observer does not fire. */
     Module.rcMeasure = function() {
         var r = canvas.getBoundingClientRect();
         var d = window.devicePixelRatio || 1;
@@ -61,7 +59,7 @@ EM_JS(void, rc_JsSetup, (void), {
     };
     Module.rcMeasure();
 
-    /* Where supported, this refines the size to the exact device pixels. */
+    /* Exact device pixels, where supported. */
     if (window.ResizeObserver) {
         var observer = new ResizeObserver(function(entries) {
             var box = entries[entries.length - 1].devicePixelContentBoxSize;
@@ -71,7 +69,7 @@ EM_JS(void, rc_JsSetup, (void), {
         catch (err) { observer.disconnect(); }
     }
 
-    var gameKeys = { ArrowUp: 1, ArrowDown: 1, ArrowLeft: 1, ArrowRight: 1, Space: 1, Slash: 1 };
+    var gameKeys = { ArrowUp: 1, ArrowDown: 1, ArrowLeft: 1, ArrowRight: 1, Space: 1 };
     window.addEventListener('keydown', function(e) {
         if (gameKeys[e.code]) e.preventDefault();
     }, true);
@@ -111,7 +109,7 @@ static void StreamCallback(void *Buffer, unsigned int Frames)
             RingRead = (RingRead + 1) % RING_PAIRS;
             RingCount--;
         } else {
-            /* Ran dry: fade from the last sample instead of clicking. */
+            /* Ran dry: fade from the last sample. */
             Buffering = true;
             HoldL *= 0.98f;
             HoldR *= 0.98f;
@@ -143,7 +141,7 @@ void rc__PlatformAudio(const int16_t *Samples)
 
 /* --- Input --------------------------------------------------------------- */
 
-static uint8_t PollKeyboard1(void)
+static uint8_t PollKeyboard(void)
 {
     uint8_t Keys = 0;
 
@@ -158,24 +156,9 @@ static uint8_t PollKeyboard1(void)
     return Keys;
 }
 
-static uint8_t PollKeyboard2(void)
-{
-    uint8_t Keys = 0;
-
-    if (IsKeyDown(KEY_W))      Keys |= RC_BTN_UP;
-    if (IsKeyDown(KEY_S))      Keys |= RC_BTN_DOWN;
-    if (IsKeyDown(KEY_A))      Keys |= RC_BTN_LEFT;
-    if (IsKeyDown(KEY_D))      Keys |= RC_BTN_RIGHT;
-    if (IsKeyDown(KEY_COMMA))  Keys |= RC_BTN_A;
-    if (IsKeyDown(KEY_PERIOD)) Keys |= RC_BTN_B;
-    if (IsKeyDown(KEY_SLASH))  Keys |= RC_BTN_C;
-    if (IsKeyDown(KEY_ENTER))  Keys |= RC_BTN_START;
-    return Keys;
-}
-
 uint8_t rc__PlatformPoll(void)
 {
-    uint8_t Keys = (uint8_t)(PollKeyboard1() | PollKeyboard2()), Pad = 0;
+    uint8_t Keys = PollKeyboard(), Pad = 0;
     int g;
 
     for (g = 0; g < GAMEPADS; g++) {
@@ -260,9 +243,8 @@ static void Present(bool NewPicture)
 
 /* --- Saves --------------------------------------------------------------- */
 
-/* A save is plain ASCII text, so it crosses between C and JavaScript one byte to
- * a character. Saves live in the browser's local storage, where an error
- * (storage turned off, or full) reads as no save and refuses a write. */
+/* Saves are ASCII text in local storage. A storage error reads as no save and
+ * refuses a write. */
 EM_JS(int, rc_JsSaveRead, (const char *Name, char *Out, int Size), {
     var key = "", text, i;
     for (i = Name; HEAPU8[i]; i++) key += String.fromCharCode(HEAPU8[i]);
@@ -315,8 +297,7 @@ static void Tick(void *Unused)
     if (Dt > LONG_GAP_MS) Dt = FRAME_MS;    /* returning from a hidden tab */
     Accumulator += Dt;
 
-    /* The display and audio clocks differ slightly. Nudge game time so the audio
-     * queue stays near its target instead of slowly running dry or overflowing. */
+    /* Nudges game time to keep the audio queue near its target. */
     if (AudioOk && Now - LastCallback < AUDIO_ALIVE_MS) {
         if (RingCount > TARGET_PAIRS + DRIFT_BAND) Accumulator -= DRIFT_NUDGE_MS;
         else if (RingCount + DRIFT_BAND < TARGET_PAIRS) Accumulator += DRIFT_NUDGE_MS;

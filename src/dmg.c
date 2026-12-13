@@ -2,11 +2,7 @@
 
 #include "internal.h"
 
-/* The DMG's own screen: 9BBC0F 8BAC0F 306230 0F380F. A DMG game names no color, so
- * what a shade looks like comes from outside: the console pushes a ramp for the
- * background and one for each sprite palette, out of whatever schemes it offers.
- * Until it does, this is the picture, so a DMG game that is handed nothing still
- * looks like a DMG. */
+/* Shade colors until the firmware pushes a scheme: 9BBC0F 8BAC0F 306230 0F380F. */
 #define GREENSCALE { RC_RGB(19, 23, 1), RC_RGB(17, 21, 1), RC_RGB(6, 12, 6), RC_RGB(1, 7, 1) }
 
 static bool     Dmg;
@@ -30,8 +26,7 @@ void rc__DmgModeSet(void) { Dmg = true; }
 
 bool rc_Dmg(void) { return Dmg; }
 
-/* The power-on selectors: the plain ramp, pixel value n taking shade n. The colors
- * a shade stands for are the player's, so they are left as they are. */
+/* Pixel value n takes shade n. The shade colors are kept. */
 void rc__DmgReset(void)
 {
     int i, p;
