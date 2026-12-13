@@ -988,36 +988,35 @@ Per-frame values describe the most recently completed frame.
 ### Requirements
 
 - [Emscripten](https://emscripten.org/) (`emcc`, `emar`) on your `PATH`
-- GNU Make, `git`, `tar` and `lzip` (for `make dist`)
+- GNU Make and `git`, and `tar`, `gzip` and `lzip` for `make dist`
 - Python 3 with tkinter, for the editors
 
 On Windows, run the build from a POSIX shell such as Git Bash or MSYS2.
 
 ### Targets
 
+Run `make` in `sdk/`. The paths in this section, other than the repository layout, are relative to it.
+
 The first build looks for `lib/raylib/libraylib.web.a`. If it is missing it builds raylib 6.0 from
 `vendor/raylib`, cloning it from GitHub when that folder does not exist either.
 
 | Target | What it does |
 | --- | --- |
-| `make` / `make release` | Full build into `rcsdk-v2.0.0/`: raylib, librc, the documentation, the tools and the BIOS |
+| `make` / `make release` | Full build into `rcsdk-v1.0.0/`: raylib, librc, their headers and the BIOS |
 | `make rcsdk` | Builds `librc.a` only |
 | `make raylib` | Fetches and builds raylib for the web |
-| `make dist` | Packs the SDK as `rcsdk-v2.0.0.tar.lz` |
-| `make clean` | Removes intermediate files, keeps raylib |
-| `make distclean` | Removes everything built or downloaded |
+| `make dist` | Packs the SDK as `rcsdk-v1.0.0.tar`, `rcsdk-v1.0.0.tar.gz` and `rcsdk-v1.0.0.tar.lz` |
+| `make clean` | Removes intermediate files and the SDK folder, keeps raylib |
+| `make distclean` | Removes everything built or downloaded, and the packed SDK |
 
-> **Note:** make reads `.RECIPEPREFIX` as a single byte, so the Makefile must stay in ISO 8859-1
+> **Note:** make reads `.RECIPEPREFIX` as a single byte, so `sdk/GNUmakefile` must stay in ISO 8859-1
 > (Windows-1252). If `make` fails with "permission denied", check that your editor has not re-saved it as
 > UTF-8. `.gitattributes` keeps the encoding in the repository.
 
 ### SDK layout
 
 ```
-rcsdk-v2.0.0/
-├── LICENSE
-├── USAGE.md
-├── GUIDE.md
+rcsdk-v1.0.0/
 ├── inc/
 │   ├── bios.h
 │   ├── rcsdk/rc_dev.h
@@ -1025,20 +1024,21 @@ rcsdk-v2.0.0/
 ├── lib/
 │   ├── rcsdk/librc.a
 │   └── raylib/libraylib.web.a
-├── tools/
-│   ├── README.md
-│   ├── arted.py
-│   └── auded.py
 └── bios/
     └── bios.c
 ```
+
+The documentation and the editors are not part of the SDK folder; they stay in the repository.
 
 ### Repository layout
 
 | Path | Contents |
 | --- | --- |
-| `inc/rc_dev.h` | The library's header |
-| `src/` | SDK source: `core.c`, `display.c`, `dmg.c`, `audio.c`, `input.c`, `clock.c`, `save.c`, `platform.c` |
+| `README.md`, `USAGE.md`, `GUIDE.md`, `LICENSE` | The introduction, this reference, the guide and the license |
 | `tools/` | Art and audio editors ([`tools/README.md`](tools/README.md)) |
-| `bios/` | The BIOS a game builds in: `main()`, the logo and the scheme picker, and the save's open and stamp |
-| `vendor/`, `lib/`, `build/` | raylib source, built libraries and intermediate files (generated, not tracked) |
+| `sdk/GNUmakefile` | The SDK's build |
+| `sdk/inc/rc_dev.h` | The library's header |
+| `sdk/src/` | SDK source: `core.c`, `display.c`, `dmg.c`, `audio.c`, `input.c`, `clock.c`, `save.c`, `platform.c` |
+| `sdk/bios/` | The BIOS a game builds in, `bios.c` and `bios.h`: `main()`, the logo and the scheme picker, and the save's open and stamp |
+| `sdk/vendor/`, `sdk/lib/`, `sdk/inc/raylib/`, `sdk/build/` | raylib source, built libraries, raylib's header and intermediate files (generated, not tracked) |
+| `sdk/rcsdk-v1.0.0/` | The built SDK (generated, not tracked) |

@@ -11,86 +11,7 @@ project's assets/ folder (the folder above tools/), and it exports to data/art/.
     python tools/arted.py new [art dir] [C out dir]        make a blank art project there (--dmg: a DMG one)
     python tools/arted.py import <art dir> <source>...     add art from elsewhere to it, and save
 
-The art dir defaults to assets/. The editor opens the art project in that folder; a folder that does not
-exist yet is made, with a blank art project in it. File > Open folder switches to another (typed, or
-picked with Browse). Each project keeps where it exports to in art.json, relative to the project: "export"
-for the C files (a new one exports to data/art beside it) and "include" for art.h (inc beside it).
-File > Export folder changes the first; a C out dir given to `export` is used for that run only.
-File > Save writes the project and File > Export C writes the C, the way `export` does.
-Help > Keys lists the mouse and keyboard controls. export, check and import need no display or Tk.
-
-File > Import files / Import folder (and `import`) add art from elsewhere to the project, after what it has. A
-source is a thing's JSON file, an art project's folder (all of it), or a folder of things' JSON files (searched
-all the way down; a file's folder - palettes/, tiles/, ... - or else its fields say what it is). A thing whose name
-is taken (as it comes out in C) is renamed name_2, name_3, ..., unless it is the same as the one there, which is
-used instead; what the imported things name (a sprite's or metatile's tile set, a preview palette) follows the
-renames. A sprite or metatile from inside an art project brings its tile set along, and a font, tile set or
-scene its preview palette. In the editor an import is one undo step.
-
-A DMG project ("dmg": true in art.json, File > DMG project in the editor) holds art for a DMG game, which
-reaches one 256-tile slot of each layer group, has no cell attributes, and has two sprite palettes that both
-start at shades 1, 2, 3. The editor holds its art to that, shows it in a DMG color scheme, and `check` reports
-anything the art could not do as a DMG game. Its palettes are not exported, since a DMG game names no
-color; they stay in the project as the editor's preview of the art. What it exports instead is the schemes,
-as ART_DMG_SCHEMES: the colors a shade stands for, for the console to push with bios__DmgBgColors() and
-bios__DmgSpriteColors(). Three of those schemes are the editor's own, the same in every project and in none
-of its files; a project can add schemes of its own after them (schemes/<s>.json, New > Scheme), and those are
-the ones it can change. The files are laid out the same either way: the flag is a budget, not a format, so a
-project can be made one and turned back.
-
-The layout of an art project (all JSON, one file per thing; the lists in art.json give the order):
-  art.json             {"palettes", "schemes" (only if it has any), "fonts", "tiles", "sprites",
-                        "metatiles": [names], "scenes": [ids, in ART_SCENES order], "export": the C folder, "include": the art.h folder,
-                        "dmg": true in a DMG project (left out of a color one)}
-  palettes/<p>.json    {"name", "colors": 4 x "#rrggbb", shade 0..3}
-                       Exported as rc_Color (5 bits a channel), so close colors may come out the same.
-  schemes/<s>.json     {"name", "bg", "obp0", "obp1": each 4 x "#rrggbb", shade 0..3}
-                       A DMG color scheme of the project's own, exported after the three the editor
-                       holds, which are in every project and in none of its files.
-  fonts/<f>.json       {"name", "preview", "size": [w, h], "chars", "fallback", "tiles": [tile]}
-                       A glyph is w x h tiles (1..4 each), one glyph per character of chars, in that order.
-                       Glyph g is tiles g*w*h .. g*w*h + w*h - 1, row by row. chars are Latin-1 (U+0001..U+00FF,
-                       one byte each in C); a character the font lacks is drawn with the fallback's glyph.
-                       Exported as ART_FONT_<NAME>_*; ART_FONT_TILES, ART_FONT_GLYPH, ... name the first font.
-  tiles/<t>.json       {"name", "desc", "preview", "bg_palettes"?, "tiles": [tile]}: a tile set, for sprites,
-                       metatiles or both.
-  sprites/<s>.json     {"name", "label"?, "tiles": tile set name, "box": [w, h, x, y], "frames": [[part]]}
-  metatiles/<m>.json   {"name", "tiles": tile set name, "speed", "frames": [[4 x [tile, attr]]]}
-                       Its ID is its place in art.json's "metatiles" list, from 0 (at most 256): the editor's
-                       Move up / Move down change it. The export names it ART_MTID_<NAME>.
-  scenes/<id>.json     {"id", "name", "when", "preview", "bg_palettes"?, "tiles": [tile], "map": rows of [tile, attr]}
-
-  tile      8 strings of 8 digits, a pixel each: 0..3. Drawn as background, that is the palette color;
-            drawn as a sprite, 0 is transparent and 1..3 are the sprite palette's 3 colors.
-  part      [dx, dy, tile, attr]: an 8x8 hardware sprite at (dx, dy) from the draw origin, showing that tile
-            of the sprite's tile set. Earlier parts are drawn on top. box is the bounding box (x, y from
-            the origin).
-  metatile  16x16: cells TL, TR, BL, BR, each [tile, attr] of its tile set. speed: ticks a frame.
-  scene     a whole background screen: a map of up to 32x32 [tile, attr] cells and the tiles it uses, up to 256,
-            which are its own and not a tile set's. The export lists the scenes in ART_SCENES, in art.json order.
-  attr      palette number in bits 0..2, 0x20 flip X, 0x40 flip Y, 0x80 priority (map) / behind (sprite).
-            Tile numbers run 0..511 across both slots; the export sets the slot 1 bit (0x08) itself.
-            In a DMG project a cell's attr is 0 and a part's holds palette 0 or 1 with the flips and behind,
-            and tile numbers run 0..255: the one slot a DMG game binds.
-  preview   the palette the editor shows this art in (sprites and metatiles: their tile set's): one of the
-            project's palettes, one of its schemes, or one of the three the editor holds - "DMG greenscale",
-            "DMG grayscale" or "DMG inverted", which no project's files hold. A scheme is shown through its
-            bg ramp, and a sprite through obp0 or obp1. The export ignores it.
-  bg_palettes  (a scene or tile set, in a color project; left out when empty) up to 8 names, one for each
-            background palette number 0..7 a cell can hold: the palette or scheme the editor shows the cells
-            with that number in. "" or a missing entry is the preview. A game binds what each number really
-            holds with rc_BgPalette(), so this is a note of that for the editor; the export ignores it.
-            A metatile is shown through its tile set's.
-
-The export: art.h in the include folder, and in the C folder one file for each kind of thing, with every thing
-of that kind in it in the order art.json lists them: palettes.c, fonts.c, tiles.c, sprites.c, metatiles.c,
-scenes.c, and art.c (the ART_METATILES and ART_SCENES tables). A DMG project writes schemes.c where a color
-one writes palettes.c: the ART_DMG_SCHEMES table, the colors its shades stand for, which the library does not
-hold. Every file is written, even with nothing in it yet, so a build can list them. The one a project's kind
-leaves out (schemes.c in a color project, palettes.c in a DMG one) is removed if an earlier export wrote it.
-
-Sprite palettes: palette k of ART_PAL_<NAME>_SPR is the 4 shades minus shade k, so a sprite tile's
-value v in a part with palette k shows shade SUBSETS[k][v - 1]. A DMG project exports no palettes at all.
+The editor, the project's files and the export are described in tools/README.md.
 """
 import copy
 import functools
@@ -135,9 +56,6 @@ SCHEMES = {'DMG greenscale': ('#9cbd08', '#8cad08', '#316331', '#083908'),
            'DMG inverted': ('#000000', '#008484', '#ffde00', '#ffffff')}
 DMG_BOOT = 'DMG greenscale'                             # the scheme a DMG game boots in: its default preview
 RAMPS = ('bg', 'obp0', 'obp1')      # a scheme's three ramps, in the order a console pushes them
-# What a project's own scheme may not be called: the three the editor holds, and the names the export
-# already uses. A scheme comes out as ART_<NAME>, so a prefix another kind owns is out too.
-TAKEN_PREFIXES = ('PAL_', 'FONT_', 'TILES_', 'SPRITE_', 'MT_', 'MTID_', 'SCENE_')
 MAX_METATILES = 256                     # a metatile's ID is its place in the list, and a game keeps it in a byte
 NAME_RE = re.compile(r'^[A-Za-z][A-Za-z0-9_]*$')
 GENERATED = 'GENERATED by tools/arted.py'
@@ -377,8 +295,14 @@ def cid(s):
     return re.sub(r'^_|_$', '', re.sub(r'[^A-Za-z0-9]+', '_', s)).upper()
 
 
-TAKEN_CIDS = {cid(n) for n in SCHEMES} | {'DMG_SCHEMES', 'DMG_SCHEME_COUNT', 'SCENES',
-                                                  'METATILES', 'METATILE_COUNT'}
+def scheme_symbol(name):
+    """A scheme's place in ART_DMG_SCHEMES, as art.h names it: ART_DMG_<NAME>. The editor's own are called
+    "DMG ..." already, so DMG greenscale is ART_DMG_GREENSCALE, not ART_DMG_DMG_GREENSCALE."""
+    return 'ART_DMG_' + cid(name[len('DMG '):] if name in SCHEMES else name)
+
+
+# What a project's own scheme may not come out as in C: the three the editor holds, and the table and its count.
+TAKEN_SCHEME_SYMBOLS = {scheme_symbol(n) for n in SCHEMES} | {'ART_DMG_SCHEMES', 'ART_DMG_SCHEME_COUNT'}
 
 
 # ================================================================ JSON layout
@@ -979,9 +903,9 @@ def check(proj):
     names_ok('schemes', [x['name'] for x in proj.schemes])
     for x in proj.schemes:
         w = 'scheme %s' % x['name']
-        name = cid(x['name'])
-        if name in TAKEN_CIDS or name.startswith(TAKEN_PREFIXES):
-            err('%s: the export already uses ART_%s; pick another name' % (w, name))
+        sym = scheme_symbol(x['name'])
+        if sym in TAKEN_SCHEME_SYMBOLS:
+            err('%s: the export already uses %s; pick another name' % (w, sym))
         for r in RAMPS:
             colors_ok(w, r, x.get(r))
     if not proj.fonts:
@@ -1085,54 +1009,9 @@ def entry_c(c):
     return '{%d,%s}' % (t, hx(a))
 
 
-ART_H_PALETTES = ''' * PALETTES: ART_PAL_<NAME>
- *   ART_PAL_<NAME>[4]       background palette, 4 colors (shade 0 .. 3).
- *   ART_PAL_<NAME>_SPR[4*3] 4 sprite palettes. Sprite palette k holds the 4 colors minus color k,
- *                           in order. Load all 4 into sprite palettes 0..3 (or 4..7).
- *'''
-ART_H_NO_PALETTES = ''' * PALETTES: none, in a DMG project. A DMG game names no color: it writes shade selectors
- *   and a color scheme turns them into colors, so rc_BgPalette(), rc_SpritePalette() and
- *   rc_PaletteLoad() do nothing for it. The project's palettes are the editor's preview of the art.
- *
- * DMG SCHEMES (art_Scheme): ART_DMG_SCHEMES[ART_DMG_SCHEME_COUNT], the colors a shade stands for: a
- *   ramp of 4 for the background and one for each sprite palette, shade 0 first. ART_DMG_<NAME> is a
- *   scheme's place in the table. Push one with bios__DmgBgColors() and bios__DmgSpriteColors(); which
- *   one a DMG game is shown in is the console's business, not the game's.
- *'''
 ART_H_TOP = '''/* art.h - the game art as Roswell Color data.
  * %s from %s/. Do not edit: change %s/ and export again.
- *
- * Each kind of thing is one C file in the export folder (palettes.c or, in a DMG project, schemes.c;
- * fonts.c, tiles.c, sprites.c, metatiles.c, scenes.c; and art.c, the tables); this header declares
- * them all.
- *
-%s
- * FONTS: ART_FONT_<NAME>_*. A glyph is _W x _H tiles, stored together row by row: glyph g is tiles
- *   g*W*H .. g*W*H + W*H - 1 of _TILES. _GLYPH[(unsigned char)c] is the glyph of character c, which is
- *   Latin-1 (write e-acute as "\\xe9"); a character the font lacks gives its fallback glyph.
- *   ART_FONT_TILES, ART_FONT_GLYPH, ART_FONT_W and the rest without a name are the first font.
- *
- * TILE SETS: ART_TILES_<NAME>[ART_TILES_<NAME>_COUNT * 16]
- *   const uint8_t data, 16 bytes per tile, ready for rc_BankLoad(). Load a set into one bank. A set
- *   over 256 tiles: bind slot 0 to tiles 0..255 and slot 1 to tiles 256.., and the map entries and
- *   sprite parts that need slot 1 already carry RC_MAP_SLOT1 / RC_SPRITE_SLOT1. A set can be bound for
- *   sprites, for the background, or both.
- *
- * SPRITES (art_Sprite): ART_SPRITE_<NAME>, a metasprite drawn from one tile set (.Tiles). Each frame is
- *   a list of 8x8 hardware sprites (Parts). Dx/Dy is a part's offset from the sprite's draw origin.
- *   Attr holds the palette 0..3 (one of the 4 sprite palettes above) and the flip and slot bits; to use
- *   palettes 4..7 add 4. Earlier parts are on top.
- *
- * METATILES (art_Metatile): ART_MT_<NAME>, 16x16 background tiles drawn from one tile set (.Tiles).
- *   Cells holds 4 map entries per frame (top-left, top-right, bottom-left, bottom-right); Speed is
- *   frames per animation frame at 60 Hz.
- *   ID: ART_MTID_<NAME> is the metatile's place in the editor's list, from 0, and ART_METATILES[] is
- *   indexed by it (ART_METATILE_COUNT of them, at most 256, so an ID fits a byte). A level can keep
- *   its blocks as IDs and look them up: ART_METATILES[ART_MTID_WATER]. The editor numbers them by order,
- *   so moving or deleting one renumbers the ones after it: export again and rebuild when you do.
- *
- * SCENES (art_Scene): ART_SCENE_<ID>, a tile set and a map each. Load the tiles into a bank, bind it,
- *   rc_MapLoad() the map. ART_SCENES lists them all, in art.json order (ART_SCENE_COUNT of them).
+ * What it holds and how to use it: tools/README.md.
  */
 #ifndef ART_H
 #define ART_H
@@ -1190,7 +1069,7 @@ def proper(symbol):
 
 def export_files(proj, src='assets'):
     """The C export: ({path in the export folder: text}, the text of art.h)."""
-    H = [ART_H_TOP % (GENERATED, src, src, ART_H_NO_PALETTES if proj.dmg else ART_H_PALETTES)]
+    H = [ART_H_TOP % (GENERATED, src, src)]
     parts = {}      # file -> what goes in it, one chunk for each thing
 
     def source(what, rel):
@@ -1200,10 +1079,8 @@ def export_files(proj, src='assets'):
     def put(name, chunk):
         parts.setdefault(name, []).append(chunk)
 
-    H.append('/* ---- palettes ---- */')
     if proj.dmg:        # a DMG game writes shade selectors, and the console turns those into colors
-        H.append("/* None: a DMG game names no color. Its project's palettes stay in the editor. */")
-        H += ['', '/* ---- DMG schemes ---- */',
+        H += ['/* ---- DMG schemes ---- */',
               'typedef struct art_Scheme {',
               '    const char *Name;',
               '    rc_Color Bg[RC_DMG_SHADES];     /* the background\'s ramp, shade 0 first */',
@@ -1211,7 +1088,7 @@ def export_files(proj, src='assets'):
               '    rc_Color Obp1[RC_DMG_SHADES];   /* sprite palette 1\'s */',
               '} art_Scheme;',
               '#define ART_DMG_SCHEME_COUNT %d' % len(proj.all_schemes())]
-        H += ['#define %-22s %d' % ('ART_' + cid(x['name']), i) for i, x in enumerate(proj.all_schemes())]
+        H += ['#define %-22s %d' % (scheme_symbol(x['name']), i) for i, x in enumerate(proj.all_schemes())]
         H.append('extern const art_Scheme ART_DMG_SCHEMES[ART_DMG_SCHEME_COUNT];')
         c = '/* The first %d are the editor\'s own, which no project changes; the rest are the project\'s. */\n' \
             % len(SCHEMES)
@@ -1222,6 +1099,8 @@ def export_files(proj, src='assets'):
             c += '    {   "%s",%s/* %s */\n%s },\n' % (
                 x['name'], ' ' * max(1, 24 - len(x['name'])), ' '.join(x['bg']), rows)
         put('schemes.c', c + '};\n')
+    else:
+        H.append('/* ---- palettes ---- */')
     for p in [] if proj.dmg else proj.palettes:
         n, cols = 'ART_PAL_' + cid(p['name']), [rgb15(parse_hex(h)) for h in p['colors']]
         H += ['extern const rc_Color %s[4];       /* %s */' % (n, ' '.join(h.lower() for h in p['colors'])),
@@ -1295,8 +1174,7 @@ def export_files(proj, src='assets'):
         nfr = len(m['frames'])
         H.append('extern const art_Metatile %s; /* tiles %s%s */' % (n, m['tiles'], ', %d frames' % nfr if nfr > 1 else ''))
     if proj.metatiles:
-        H.append('extern const art_Metatile *const ART_METATILES[ART_METATILE_COUNT]; '
-                 '/* by ID: ART_METATILES[ART_MTID_WATER] */')
+        H.append('extern const art_Metatile *const ART_METATILES[ART_METATILE_COUNT];')
     else:
         H.append('extern const art_Metatile *const ART_METATILES[1]; /* no metatiles yet: ART_METATILE_COUNT is 0 */')
 
@@ -1321,7 +1199,7 @@ def export_files(proj, src='assets'):
     if proj.scenes:
         c += 'const art_Scene *const ART_SCENES[ART_SCENE_COUNT] = {\n' + ',\n'.join(
             '    &ART_SCENE_' + cid(p['id']) for p in proj.scenes) + '\n};\n'
-        H.append('extern const art_Scene *const ART_SCENES[ART_SCENE_COUNT]; /* in art.json order */')
+        H.append('extern const art_Scene *const ART_SCENES[ART_SCENE_COUNT];')
     else:   # C has no empty arrays
         c += 'const art_Scene *const ART_SCENES[1] = { 0 };\n'
         H.append('extern const art_Scene *const ART_SCENES[1]; /* no scenes yet: ART_SCENE_COUNT is 0 */')
@@ -2555,9 +2433,9 @@ class PaletteEditor(Editor):
 
 # ---------------------------------------------------------------- schemes
 def unique_scheme_name(proj, base):
-    taken = {cid(x['name']) for x in proj.schemes} | TAKEN_CIDS
+    taken = {scheme_symbol(x['name']) for x in proj.schemes} | TAKEN_SCHEME_SYMBOLS
     name, k = base, 2
-    while cid(name) in taken:
+    while scheme_symbol(name) in taken:
         name, k = '%s%d' % (base, k), k + 1
     return name
 
@@ -2594,7 +2472,7 @@ class SchemeEditor(Editor):
         ttk.Label(left, foreground=DIM, wraplength=z(236), justify='left', text=(
             "A scheme is what a DMG game's shades look like. The first three are the editor's own and are "
             "the same in every project; duplicate one to make a scheme you can change. The order here is "
-            "the export order, and ART_<NAME> is a scheme's place in ART_DMG_SCHEMES.")).pack(anchor='w', pady=z(10))
+            "the export order, and ART_DMG_<NAME> is a scheme's place in ART_DMG_SCHEMES.")).pack(anchor='w', pady=z(10))
 
         right = ttk.Frame(self)
         right.grid(row=0, column=1, sticky='nsew', padx=(z(20), 0))
@@ -2723,7 +2601,7 @@ class SchemeEditor(Editor):
                 cv.create_text(z(230), y + rh // 2, anchor='e', text='locked',
                                fill='#ffffff' if k == self.i else DIM)
         cv.configure(height=max(rh * self.count(), rh))
-        self.cname.config(text='ART_%s  (%d of %d)' % (cid(x['name']), self.i, self.count()))
+        self.cname.config(text='%s  (%d of %d)' % (scheme_symbol(x['name']), self.i, self.count()))
         for r, ramp in enumerate(RAMPS):
             c = self.rcv[r]
             c.delete('all')
@@ -2806,8 +2684,8 @@ class SchemeEditor(Editor):
         v, proj = v.strip(), self.app.proj
         if not NAME_RE.match(v):
             return 'A name is letters, digits and _, and starts with a letter.'
-        if cid(v) in TAKEN_CIDS or cid(v).startswith(TAKEN_PREFIXES):
-            return 'The export already uses ART_%s. Pick another name.' % cid(v)
+        if scheme_symbol(v) in TAKEN_SCHEME_SYMBOLS:
+            return 'The export already uses %s. Pick another name.' % scheme_symbol(v)
         if any(cid(x['name']) == cid(v) for k, x in enumerate(proj.schemes) if k != self.i - self.n_locked):
             return 'Another scheme already has that name (or one that is the same in C).'
         old = self.cur()['name']
@@ -2849,7 +2727,7 @@ class SchemeEditor(Editor):
             self.select(min(self.i, self.count() - 1))
 
     def move(self, d):
-        """Moves one of the project's schemes, which changes what ART_<NAME> numbers are. The locked
+        """Moves one of the project's schemes, which changes what ART_DMG_<NAME> numbers are. The locked
         three stay in front, so their numbers never move."""
         if self.is_locked():
             return

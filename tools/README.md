@@ -26,7 +26,7 @@ to `inc/`:
 Instruments are not exported: their settings go into every note that uses them.
 
 The C files include their header by name (`#include "art.h"`, `#include "audio.h"`), so `inc/` must be on the
-include path; the Makefile's `-Iinc` does that.
+game's include path (`-Iinc`).
 
 ## Running the editors
 
@@ -70,7 +70,7 @@ Palettes, DMG color schemes, fonts, tile sets, sprites, metatiles and scenes, ea
   and `rc_MapLoad()` the `.Map`. `ART_SCENES[]` lists the scenes in the order `art.json` gives.
 - In C: `ART_PAL_<NAME>`, `ART_FONT_<NAME>_*`, `ART_TILES_<NAME>` (with `_COUNT`), `ART_SPRITE_<NAME>`,
   `ART_MT_<NAME>` and `ART_SCENE_<ID>`. A sprite or metatile also points at its tile set (`.Tiles`,
-  `.TileCount`). `#include "art.h"`; the Makefile's `-Iinc` finds it.
+  `.TileCount`). `#include "art.h"`; the game's `-Iinc` finds it.
 - The export is one C file for each kind (`fonts.c`, `scenes.c`, ...), holding every thing of that kind, and all
   of them are written even when empty, so a build can list them. A game that links any scene links all of them.
   Export removes the one a project's kind leaves out (`schemes.c` in a color project, `palettes.c` in a DMG one)
@@ -79,7 +79,7 @@ Palettes, DMG color schemes, fonts, tile sets, sprites, metatiles and scenes, ea
   names it `ART_MTID_<NAME>` and indexes `ART_METATILES[]` by it: `ART_METATILES[ART_MTID_WATER]`, with
   `ART_METATILE_COUNT` of them. Move up / Move down reorder the list; New and Duplicate add at the end so no
   existing ID changes, while Delete and Move renumber the ones they pass, so export and rebuild after them.
-- The New menu makes a palette, font, tile set, sprite, metatile, tile or scene; File > Save writes the
+- The New menu makes a palette, scheme, font, tile set, sprite, metatile, tile or scene; File > Save writes the
   project; File > Export C writes the C. Help > Keys lists the controls.
 - The palette a font, tile set or scene is shown in can be one of the project's or one of the three DMG
   color schemes, which the editor supplies and no project holds: **DMG greenscale** (the DMG's own screen,
@@ -103,23 +103,113 @@ Palettes, DMG color schemes, fonts, tile sets, sprites, metatiles and scenes, ea
   DMG project has them, they are in none of its files, and they cannot be renamed, recolored or deleted, so
   `ART_DMG_GREENSCALE` means the same thing everywhere. New > Scheme adds one of the project's own after
   them (`schemes/<name>.json`), and Duplicate on a locked one is how you start from it. The order in the
-  Schemes pane is the export order, and `ART_<NAME>` is a scheme's place in the table.
-  `arted.py new <art dir> --dmg` makes one, and File > DMG project turns an existing project into one or back: none of
+  Schemes pane is the export order, and `ART_DMG_<NAME>` is a scheme's place in the table.
+  `arted.py new [art dir] --dmg` makes one, and File > DMG project turns an existing project into one or back: none of
   the art changes, only what the editor allows, reports and exports.
-- File > Import files and File > Import folder add art from elsewhere: things' JSON files, a whole art project,
-  or a folder of JSON files. A name that is taken becomes `name_2`, `name_3`, ... (a thing identical to the one
-  already there is used instead), and what the imported things name follows. A sprite or metatile from an art
-  project brings its tile set, and a font, tile set or scene its preview palette. `arted.py import <art dir>
+- File > Import files and File > Import folder add art from elsewhere, after what the project has: things' JSON
+  files, a whole art project, or a folder of JSON files (searched all the way down; a file's folder, such as
+  `palettes/` or `tiles/`, or else its fields say what it is). A name that is taken, as it comes out in C,
+  becomes `name_2`, `name_3`, ... (a thing identical to the one already there is used instead), and what the
+  imported things name follows. A sprite or metatile from an art project brings its tile set, and a font, tile
+  set or scene its preview palette. In the editor an import is one undo step. `arted.py import <art dir>
   <source>...` does the same from the command line and saves.
 - `check` lists anything that would stop the export. `check`, `new`, `export` and `import` need no display.
-- The file layout is described at the top of `arted.py`.
+
+### The art project's files
+
+All JSON, one file per thing. The lists in `art.json` give the order of everything, and the export keeps it.
+
+| File | What it holds |
+| --- | --- |
+| `art.json` | `"palettes"`, `"schemes"` (only if it has any), `"fonts"`, `"tiles"`, `"sprites"` and `"metatiles"`: lists of names. `"scenes"`: a list of IDs, in `ART_SCENES` order. `"export"`: the C folder. `"include"`: the `art.h` folder. `"dmg": true` in a DMG project, left out of a color one |
+| `palettes/<p>.json` | `"name"`, `"colors"`: 4 `"#rrggbb"`, shade 0..3. Exported as `rc_Color`, 5 bits a channel, so close colors may come out the same |
+| `schemes/<s>.json` | `"name"`, and `"bg"`, `"obp0"` and `"obp1"`: 4 `"#rrggbb"` each, shade 0..3 |
+| `fonts/<f>.json` | `"name"`, `"preview"`, `"size": [w, h]`, `"chars"`, `"fallback"`, `"tiles": [tile]` |
+| `tiles/<t>.json` | `"name"`, `"desc"`, `"preview"`, `"bg_palettes"` (optional), `"tiles": [tile]` |
+| `sprites/<s>.json` | `"name"`, `"label"` (optional), `"tiles"`: its tile set's name, `"box": [w, h, x, y]`, `"frames": [[part]]` |
+| `metatiles/<m>.json` | `"name"`, `"tiles"`: its tile set's name, `"speed"`, `"frames"`: a list of 4 `[tile, attr]` cells each |
+| `scenes/<id>.json` | `"id"`, `"name"`, `"when"`, `"preview"`, `"bg_palettes"` (optional), `"tiles": [tile]`, `"map"`: rows of `[tile, attr]` |
+
+- **tile**: 8 strings of 8 digits, a pixel each, 0..3. Drawn as background, a digit is that palette color;
+  drawn as a sprite, 0 is transparent and 1..3 are the sprite palette's 3 colors.
+- **A font's glyphs**: a glyph is w x h tiles (1..4 each), one for each character of `chars`, in that order.
+  Glyph g is tiles g\*w\*h .. g\*w\*h + w\*h - 1, row by row. `chars` are Latin-1 (U+0001..U+00FF, one byte
+  each in C); a character the font lacks is drawn with the fallback's glyph.
+- **part**: `[dx, dy, tile, attr]`, an 8x8 hardware sprite at (dx, dy) from the draw origin, showing that tile
+  of the sprite's tile set. Earlier parts are drawn on top. `box` is the bounding box, with x and y from the
+  origin.
+- **A metatile's frame**: its cells top-left, top-right, bottom-left and bottom-right, each a `[tile, attr]` of
+  its tile set. `speed` is ticks (1/60 s) a frame.
+- **attr**: the palette number in bits 0..2, 0x20 flip X, 0x40 flip Y, 0x80 priority (map) or behind (sprite).
+  Tile numbers run 0..511 across both slots, and the export sets the slot 1 bit (0x08) itself. In a DMG
+  project a cell's attr is 0, a part's holds palette 0 or 1 with the flips and behind, and tile numbers run
+  0..255.
+- **preview**: the palette the editor shows the art in (a sprite or metatile is shown in its tile set's): one of
+  the project's palettes, one of its schemes, or `"DMG greenscale"`, `"DMG grayscale"` or `"DMG inverted"`. A
+  scheme is shown through its `bg` ramp, and a sprite through `obp0` or `obp1`. The export ignores it.
+- **bg_palettes**: in a color project, up to 8 names, one for each background palette number a cell can hold,
+  left out when empty; `""` or a missing entry is the preview. The export ignores it.
+
+### `art.h`
+
+`art.h` declares everything the export writes, kind by kind, in the order the lists in `art.json` give. Its
+types are `art_Scheme` (DMG only), `art_Part`, `art_Frame`, `art_Sprite`, `art_Metatile` and `art_Scene`.
+
+**Palettes**, in a color project. `ART_PAL_<NAME>[4]` is a background palette: 4 colors, shade 0..3.
+`ART_PAL_<NAME>_SPR[4 * 3]` is 4 sprite palettes: sprite palette k holds the 4 colors other than color k, in
+order. Load all 4 into sprite palettes 0..3, or 4..7.
+
+**DMG schemes**, in a DMG project, which has no palettes. A DMG game names no color: it writes shade
+selectors, and a color scheme turns them into colors, so `rc_BgPalette()`, `rc_SpritePalette()` and
+`rc_PaletteLoad()` do nothing for it. `ART_DMG_SCHEMES[ART_DMG_SCHEME_COUNT]` is the schemes. Each
+`art_Scheme` holds its `Name` and three ramps of `RC_DMG_SHADES` colors, shade 0 first: `Bg` for the
+background, and `Obp0` and `Obp1` for sprite palettes 0 and 1. `ART_DMG_<NAME>` is a scheme's place in the
+table: `ART_DMG_GREENSCALE`, `ART_DMG_GRAYSCALE` and `ART_DMG_INVERTED` are 0..2, and the project's own follow.
+The console pushes one with `bios__DmgBgColors()` and `bios__DmgSpriteColors()`, from the table a game names
+in `bios.h` (`BIOS_SCHEMES`); which one a DMG game is shown in is the console's business, not the game's.
+
+**Fonts**: `ART_FONT_<NAME>_W` and `_H` (a glyph's size in tiles), `_GLYPH_COUNT`, `_TILE_COUNT`,
+`_TILES[_TILE_COUNT * 16]` and `_GLYPH[256]`. Glyph g is tiles g\*W\*H .. g\*W\*H + W\*H - 1 of `_TILES`, row by
+row. `_GLYPH[(unsigned char)c]` is the glyph of character c, which is Latin-1 (write e-acute as `"\xe9"`); a
+character the font lacks gives the fallback's glyph. `ART_FONT_W`, `ART_FONT_TILES`, `ART_FONT_GLYPH` and the
+rest without a name are the first font's.
+
+**Tile sets**: `ART_TILES_<NAME>[ART_TILES_<NAME>_COUNT * 16]`, 16 bytes a tile, ready for `rc_BankLoad()`.
+Load a set into one bank; it can be bound for sprites, for the background, or both. In a color project a set
+can hold more than 256 tiles: bind slot 0 to tiles 0..255 and slot 1 to tiles 256 on, and the map entries and
+sprite parts that need slot 1 already carry `RC_MAP_SLOT1` or `RC_SPRITE_SLOT1`. A DMG game binds one slot,
+so a DMG project's sets hold at most 256 tiles.
+
+**Sprites**: `ART_SPRITE_<NAME>`, an `art_Sprite`: a metasprite drawn from one tile set (`.Tiles`,
+`.TileCount`). Each of its `Frames` is a list of 8x8 hardware sprites (`Parts`, `Count`). A part's `Dx` and
+`Dy` are its offset from the sprite's draw origin, and earlier parts are on top. `w`, `h`, `x` and `y` are the
+bounding box, its top-left corner from the draw origin. A part's `Attr` holds:
+
+- in a color project, the sprite palette 0..3 (one of the 4 an `ART_PAL_<NAME>_SPR` holds; add 4 to use
+  palettes 4..7), the flips, behind, and the slot bit;
+- in a DMG project, sprite palette 0 or 1 (OBP0 or OBP1), the flips and behind. A DMG game binds one slot, so
+  there is no slot bit.
+
+**Metatiles**: `ART_MT_<NAME>`, an `art_Metatile`: a 16x16 background block drawn from one tile set (`.Tiles`,
+`.TileCount`). `Cells` holds 4 map entries a frame (top-left, top-right, bottom-left, bottom-right), and
+`Speed` is ticks (1/60 s) a frame. `ART_MTID_<NAME>` is a metatile's ID, its place in the editor's list from
+0, and `ART_METATILES[]` is indexed by it, `ART_METATILE_COUNT` of them. A level can keep its blocks as IDs and
+look them up: `ART_METATILES[ART_MTID_WATER]`.
+
+**Scenes**: `ART_SCENE_<ID>`, an `art_Scene`: its `Id`, its own tiles (`Tiles`, `TileCount`) and its `Map`.
+Load the tiles into a bank, bind it, and `rc_MapLoad()` the map. `ART_SCENES[]` lists them all,
+`ART_SCENE_COUNT` of them.
+
+C has no empty arrays, so with no metatiles or no scenes, `ART_METATILES` or `ART_SCENES` is declared with one
+entry, a null, and its count is 0.
 
 ## Audio: `auded.py`
 
 Songs, sound effects, instruments and waves for the console's 4 channels (CH1 pulse with sweep, CH2 pulse,
 CH3 wave, CH4 noise).
 
-- A song (`music/<name>.json`) loops; a sound effect (`sounds/<name>.json`) plays once.
+- A song (`music/<name>.json`) goes back to its loop row at its end, or stops there if it has none; a sound
+  effect (`sounds/<name>.json`) plays once.
 - An instrument (`instruments/<name>.json`) is a channel's settings: duty or wave, volume, envelope, length,
   sweep, noise width. A note names its instrument.
 - A wave (`waves/<name>.json`) is the shape the wave channel (CH3) plays: 32 samples of 0..15, repeated at the
@@ -133,5 +223,81 @@ CH3 wave, CH4 noise).
   display.
 - In the game, `#include "audio.h"` (from `inc/`), call `aud_Update()` once a frame,
   `aud_MusicPlay(&AUD_SONG_TITLE)` for a song and `aud_SfxPlay(&AUD_SFX_BLIP)` for a sound effect. A sound
-  effect takes the channels it uses from the song until it ends (the exported `audio.h` lists it all).
-- The file layout is described at the top of `auded.py`.
+  effect takes the channels it uses from the song until it ends (see [`audio.h`](#audioh) below).
+- Export removes the C files an earlier export wrote that this one does not, in the C folder and in its
+  `music/`, `sounds/` and `waves/` folders, which an older layout used; such a folder goes too once it is empty.
+  Only files an export wrote are removed.
+
+### The audio project's files
+
+All JSON, one file per thing. The lists in `audio.json` give the order of everything, and the export keeps it.
+
+| File | What it holds |
+| --- | --- |
+| `audio.json` | `"waves"`, `"instruments"`, `"music"` and `"sounds"`: lists of names. `"export"`: the C folder. `"include"`: the `audio.h` folder |
+| `waves/<name>.json` | `"name"`, `"samples"`: 32 hex digits, a sample each. They are read in either case and saved in capitals |
+| `instruments/<name>.json` | an instrument (below) |
+| `music/<name>.json` | `"name"`, `"speed"`, `"loop"`, `"rows": [row]`: a song |
+| `sounds/<name>.json` | `"name"`, `"speed"`, `"rows": [row]`: a sound effect |
+
+- **instrument**: `"name"`, `"type"` (`"pulse"`, `"wave"` or `"noise"`), then the fields of its type:
+  - pulse: `"duty"` 12, 25, 50 or 75; `"volume"` 0..15; `"env_dir"` `"down"` or `"up"`; `"env_pace"` 0..7;
+    `"length"` 0..64; `"sweep_pace"` 0..7, `"sweep_dir"` `"up"` or `"down"` and `"sweep_shift"` 0..7 (the
+    sweep works on CH1 only).
+  - wave: `"wave"` (a wave's name), `"level"` 100, 50, 25 or 0, `"length"` 0..256.
+  - noise: `"width"` 15 or 7, `"volume"`, `"env_dir"`, `"env_pace"`, `"length"` 0..64.
+
+  These are the console's `rc_Voice` fields ([USAGE.md section 10](../USAGE.md#10-audio)). A length of 0 plays
+  until stopped, and n plays n/256 s; an `env_pace` of n changes the volume by 1 every n/64 s; a `sweep_pace`
+  of n changes the period by period >> `sweep_shift` every n/128 s.
+- **speed**: the frames a row lasts (60 frames = 1 s), 1..60, and it may have a fraction: row r starts on frame
+  round(r \* speed). At 4 rows a beat that is 900 / speed BPM.
+- **loop**: the row a song goes back to at its end, or `null` to stop there.
+- **row**: 4 cells, for CH1 (pulse with sweep), CH2 (pulse), CH3 (wave) and CH4 (noise).
+- **cell**:
+  - `""`: nothing new; the channel keeps doing what it was doing.
+  - `"off"`: stop the channel.
+  - `"C-4 lead 12"`: play a note: the note's name, the instrument (optional: the channel's last one) and the
+    volume 0..15 (optional: the instrument's). A-4 is 440 Hz, and a sharp is `"C#4"`. CH1 and CH2 play
+    C-2..B-7, CH3 C-1..B-6 and CH4 C-0..B-7. On CH3 the volume picks the wave level (0 mute, 1..5 25%, 6..11
+    50%, 12..15 100%). On CH4 the note picks the noise clock: the note's frequency x 128, the nearest the
+    console has.
+  - `"~C-4"`: slide: change the pitch of the note playing without restarting it (CH1..CH3).
+
+### `audio.h`
+
+`audio.h` declares the waves, the songs, the sound effects and the driver.
+
+**Waves**: `AUD_WAVE_<NAME>[RC_WAVE_BYTES]`, 32 samples of 4 bits, high nibble first, ready for
+`rc_AudioWave()`.
+
+**Songs and sound effects**: `AUD_SONG_<NAME>` and `AUD_SFX_<NAME>`, each an `rc_Music`
+([USAGE.md section 12](../USAGE.md#12-asset-data-formats)). `AUD_SONGS[]` and `AUD_SFXS[]` list them, in the order
+`audio.json` gives, with `AUD_SONG_COUNT` and `AUD_SFX_COUNT` of them. C has no empty arrays, so with none, a
+list is declared with one entry, a null, and its count is 0.
+
+**The driver** (`audio_driver.c`) plays a song and up to 4 sound effects at a time. Call `aud_Update()` once
+a frame, from the frame function:
+
+    aud_MusicPlay(&AUD_SONG_TITLE);
+    aud_SfxPlay(&AUD_SFX_BLIP);
+    aud_Update();                       /* once every frame */
+
+| Function | What it does |
+| --- | --- |
+| `aud_MusicPlay(Song)` | Plays a song from its start, replacing the one playing; `NULL` stops it |
+| `aud_MusicStop()` | Stops the song, and the channels it plays that no sound effect holds |
+| `aud_MusicPlaying()` | Whether a song is playing: false once a song with no loop has ended |
+| `aud_SfxPlay(Effect)` | Starts a sound effect, which takes the channels it uses |
+| `aud_SfxStop()` | Stops every sound effect, and the channels they hold |
+| `aud_SfxPlaying()` | Whether any sound effect is playing |
+| `aud_Stop()` | Stops everything |
+| `aud_Update()` | Runs one frame of the song and the sound effects |
+
+A sound effect holds the channels its events use from the moment it starts until it ends, and the song's
+events on those channels are skipped meanwhile. When it ends, those channels stop, and the song takes them
+back at its next note there. A sound effect started on a channel another one holds takes it from that one. If a
+sound effect changed the wave, the song's is put back before its next note on CH3.
+
+`rc_MusicPlay()` plays a song by itself too, but then sound effects are not kept apart from it, so use one or
+the other.

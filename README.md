@@ -65,12 +65,20 @@ a DMG program.
 
 ## §3.0 Contents of the Kit
 
+The Kit is supplied in two parts. The first is the library package, which is built
+from the `sdk/` folder and holds the following.
+
 | Item | Description |
 | --- | --- |
 | `inc/rcsdk/rc_dev.h` | The header of the Kit's library, which declares every function the program may call |
 | `lib/rcsdk/librc.a` | The Kit's library |
 | `inc/bios.h` | The firmware's header, which also serves as the program's cartridge header |
 | `bios/bios.c` | The source of the Unit's firmware |
+
+The second accompanies the package, and holds the editors and the manuals.
+
+| Item | Description |
+| --- | --- |
 | `tools/` | The art editor and the audio editor |
 | `USAGE.md` | The reference manual |
 | `GUIDE.md` | The programming guide |

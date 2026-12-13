@@ -13,52 +13,7 @@ console's 4 channels, sample for sample.
     python tools/auded.py new [audio dir] [C out dir]      make a blank audio project there
     python tools/auded.py wav [audio dir] <tune> <file>    write a song or sound effect to a .wav file
 
-The audio dir defaults to assets/. The editor opens the audio project in that folder; a folder that does
-not exist yet is made, with a blank audio project in it. File > Open folder switches to another (typed, or
-picked with Browse). Each project keeps where it exports to in audio.json, relative to the project:
-"export" for the C files (a new one exports to data/audio beside it) and "include" for audio.h (inc beside it;
-the C finds it on the include path, -Iinc). File > Export folder changes the C folder; a C out dir given
-to `export` is used for that run only.
-File > Save writes the project and File > Export C writes the C, the way `export` does.
-Help > Keys lists the controls. export, check and wav need no display or Tk.
-
-The layout of an audio project (all JSON, one file per thing; the lists in audio.json give the order):
-  audio.json             {"waves", "instruments", "music", "sounds": [names], "export": the C folder,
-                          "include": the audio.h folder}
-  waves/<name>.json      {"name", "samples": 32 hex digits}: a shape the wave channel (CH3) plays
-  instruments/<name>.json  an instrument (below)
-  music/<name>.json      {"name", "speed", "loop", "rows": [row]}: a song
-  sounds/<name>.json     {"name", "speed", "rows": [row]}: a sound effect; it plays once
-
-  instrument  {"name", "type": "pulse" | "wave" | "noise", then the fields of its type:
-                pulse:  "duty" 12|25|50|75, "volume" 0..15, "env_dir" "down"|"up", "env_pace" 0..7, "length" 0..64,
-                        "sweep_pace" 0..7, "sweep_dir" "up"|"down", "sweep_shift" 0..7 (the sweep works on CH1 only)
-                wave:   "wave" (a wave's name), "level" 100|50|25|0, "length" 0..256
-                noise:  "width" 15|7, "volume", "env_dir", "env_pace", "length" 0..64}
-              These are the console's rc_Voice fields (USAGE.md section 10). length 0 plays until stopped,
-              n plays n/256 s; env_pace n changes the volume by 1 every n/64 s; sweep_pace n changes the
-              period by period >> sweep_shift every n/128 s.
-  speed       frames a row lasts (60 frames = 1 s), 1..60, may have a fraction: row r starts on frame
-              round(r * speed). At 4 rows a beat that is 900 / speed BPM.
-  loop        the row a song goes back to at its end, or null to stop there.
-  row         4 cells, for CH1 (pulse with sweep), CH2 (pulse), CH3 (wave), CH4 (noise).
-  cell        "" nothing new: the channel keeps doing what it was doing
-              "off" stop the channel
-              "C-4 lead 12"  play a note: note name, instrument (optional: the channel's last one) and
-                             volume 0..15 (optional: the instrument's). Notes run C-0..B-8, A-4 = 440 Hz;
-                             a sharp is "C#4". On CH3 the volume picks the wave level (0 mute, 1..5 25%,
-                             6..11 50%, 12..15 100%). On CH4 the note picks the noise clock (the note's
-                             frequency x 128, the nearest the console has).
-              "~C-4"         slide: change the pitch of the note playing without restarting it (CH1..CH3).
-
-Export: one rc_Music per song and per sound effect (USAGE.md section 12), and a small driver that plays
-a song and sound effects together: a sound effect takes the channels it uses from the song until it ends.
-In the C folder one file for each kind of thing, with every thing of that kind in it in the order audio.json
-lists them: waves.c, music.c (the songs), sounds.c (the sound effects), and audio.c (the AUD_SONGS and
-AUD_SFXS tables) and audio_driver.c; audio.h, in the include folder, declares them all. Every file is
-written, even with nothing in it yet, so a build can list them. Files an earlier export wrote in another
-layout (music/, sounds/ and waves/ in the C folder, a file a thing) are removed. Instruments are not
-exported: their settings are in every note that uses them.
+The editor, the project's files and the export are described in tools/README.md.
 """
 import copy
 import functools
@@ -275,10 +230,12 @@ WAVE_SHAPES = {
 
 
 def wave_text(samples):
-    return ''.join('%x' % v for v in samples)
+    """32 samples as the 32 hex digits a wave's file holds, in capitals."""
+    return ''.join('%X' % v for v in samples)
 
 
 def wave_samples(text):
+    """The 32 samples of a wave's hex digits, which may be in either case."""
     return [int(c, 16) for c in text]
 
 
@@ -372,7 +329,7 @@ class Project:
     @classmethod
     def create(cls, root, out=None):
         """Writes a blank audio project to root (made if missing), which must not have one yet: a triangle
-        wave, one instrument for each channel and an empty song. out is where it exports to (default:
+        wave, one instrument for each kind of channel and an empty song. out is where it exports to (default:
         default_export). Returns it."""
         root = Path(root)
         if (root / INDEX).exists():
@@ -421,6 +378,8 @@ class Project:
                       'music': [t['name'] for t in self.songs], 'sounds': [t['name'] for t in self.sfx],
                       'export': self.settings['export'], 'include': self.settings['include']}
         for w in self.waves:
+            if isinstance(w.get('samples'), str):
+                w = dict(w, samples=w['samples'].upper())   # saved in capitals, whatever case it was read in
             yield '%s/%s.json' % (WAVES_DIR, w['name']), w
         for x in self.instruments:
             yield 'instruments/%s.json' % x['name'], x
@@ -638,7 +597,7 @@ def check(proj):
 
 # ================================================================ export C
 def hx(v):
-    return '0x%02x' % v
+    return '0x%02X' % v
 
 
 VOICE_ENUMS = {'env_dir': ('RC_ENV_DOWN', 'RC_ENV_UP'), 'duty': ('RC_DUTY_12', 'RC_DUTY_25', 'RC_DUTY_50', 'RC_DUTY_75'),
@@ -671,17 +630,9 @@ def c_comment(s):
     return s.replace('*/', '* /')
 
 
-AUDIO_H_TOP = '''/* %s from %s - do not edit; edit the audio and export again.
- *
- * Songs and sound effects are rc_Music (USAGE.md section 12). Play them with the driver below, which
- * lets a sound effect take the channels it uses from the song until it ends:
- *
- *     aud_MusicPlay(&AUD_SONG_TITLE);   // in a frame function:
- *     aud_SfxPlay(&AUD_SFX_BLIP);
- *     aud_Update();                      // once every frame
- *
- * rc_MusicPlay() plays a song by itself too, but then sound effects are not kept apart from it, so
- * use one or the other. AUD_WAVE_<NAME> are the waves (16 bytes for rc_AudioWave).
+AUDIO_H_TOP = '''/* audio.h - the game audio as Roswell Color data.
+ * %s from %s/. Do not edit: change %s/ and export again.
+ * What it holds and how to use it: tools/README.md.
  */
 #ifndef AUDIO_H
 #define AUDIO_H
@@ -689,9 +640,10 @@ AUDIO_H_TOP = '''/* %s from %s - do not edit; edit the audio and export again.
 #include "rc_dev.h"
 '''
 
-DRIVER_C = r'''/* %s - do not edit; it is written by every export.
+DRIVER_C = r'''/* audio_driver.c - the audio driver (shock!)
+ * %s. Do not edit: every export writes it again.
  *
- * The audio driver: one song and up to 4 sound effects at a time. A sound effect owns the channels its
+ * One song and up to 4 sound effects at a time. A sound effect owns the channels its
  * events use from the moment it starts until it ends, and the song's events on those channels are
  * skipped meanwhile; when the sound effect ends, those channels stop and the song takes them back at its
  * next note there. A sound effect started on a channel another one owns takes it from that one.
@@ -872,14 +824,14 @@ void aud_Update(void)
 '''
 
 DRIVER_H = '''
-/* The driver (audio_driver.c). Call aud_Update() once a frame, from the frame function. */
-void aud_MusicPlay(const rc_Music *Song);   /* from its start, replacing the song playing; NULL stops */
-void aud_MusicStop(void);                   /* stops the song and the channels it plays */
-bool aud_MusicPlaying(void);                /* false once a song that does not loop has ended */
-void aud_SfxPlay(const rc_Music *Effect);   /* starts a sound effect; it takes the channels it uses */
-void aud_SfxStop(void);                     /* stops every sound effect */
+/* ---- driver ---- */
+void aud_MusicPlay(const rc_Music *Song);
+void aud_MusicStop(void);
+bool aud_MusicPlaying(void);
+void aud_SfxPlay(const rc_Music *Effect);
+void aud_SfxStop(void);
 bool aud_SfxPlaying(void);
-void aud_Stop(void);                         /* stops everything */
+void aud_Stop(void);
 void aud_Update(void);
 '''
 
@@ -920,19 +872,18 @@ def export_files(proj, src='audio'):
     """The export: ({file path in the export folder: text}, the text of audio.h). One file for each kind of
     thing, with every thing of that kind in it in the order audio.json lists them: waves.c, music.c and
     sounds.c, then audio.c (the tables) and audio_driver.c; audio.h goes in the include folder."""
-    h = [AUDIO_H_TOP % (GENERATED, src)]
-    h.append('/* Waves: 32 samples of 4 bits, high nibble first (waves.c). */')
+    h = [AUDIO_H_TOP % (GENERATED, src, src)]
+    h.append('/* ---- waves ---- */')
     h += ['extern const uint8_t AUD_WAVE_%s[RC_WAVE_BYTES];' % cid(w['name']) for w in proj.waves]
-    for kind, tunes, word, name in (('song', proj.songs, 'SONG', 'music.c'), ('sfx', proj.sfx, 'SFX', 'sounds.c')):
+    for tunes, word, title in ((proj.songs, 'SONG', 'songs'), (proj.sfx, 'SFX', 'sound effects')):
         h.append('')
-        h.append('/* %s (%s), in the order of %s (a list of %d). */' % (
-            'Songs' if kind == 'song' else 'Sound effects', name, 'AUD_%sS' % word, len(tunes)))
+        h.append('/* ---- %s ---- */' % title)
         h.append('#define AUD_%s_COUNT %d' % (word, len(tunes)))
         h += ['extern const rc_Music AUD_%s_%s;' % (word, cid(t['name'])) for t in tunes]
         h.append('extern const rc_Music *const AUD_%sS[%s];%s' % (
             word, 'AUD_%s_COUNT' % word if tunes else '1', '' if tunes else '   /* none yet: { 0 } */'))
     h.append(DRIVER_H)
-    h.append('#endif')
+    h.append('#endif /* AUDIO_H */')
     header = '\n'.join(h) + '\n'
 
     parts = {}      # file -> what goes in it, one chunk for each thing
@@ -1771,7 +1722,7 @@ class WaveEditor(Editor):
 
     def put(self, s, merge=None):
         s = [max(0, min(15, int(v))) for v in s]
-        if wave_text(s) == self.w['samples'].lower():
+        if wave_text(s) == self.w['samples'].upper():
             return
         self.app.hist.checkpoint(self.w, merge=merge)
         self.w['samples'] = wave_text(s)
