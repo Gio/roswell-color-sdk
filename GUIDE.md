@@ -158,8 +158,8 @@ compiles straight into the game.
 
 | Tool | What it does |
 | --- | --- |
-| [`tools/arted.py`](tools/arted.py) | Art editor: palettes, DMG color schemes, fonts, tile sets, sprites, metatiles and scenes |
-| [`tools/auded.py`](tools/auded.py) | Audio editor: songs, sound effects, instruments and waves, with a sample-accurate preview |
+| `tools/arted.py` | Art editor: palettes, DMG color schemes, fonts, tile sets, sprites, metatiles and scenes |
+| `tools/auded.py` | Audio editor: songs, sound effects, instruments and waves, with a sample-accurate preview |
 
 ```sh
 py tools/arted.py                 # open or create the art project in assets/
@@ -171,7 +171,7 @@ py tools/auded.py wav assets <tune> out.wav
 ```
 
 `check`, `new`, `export` and `wav` run without a display, so they fit in a build script. The editors are
-documented in [`tools/README.md`](tools/README.md).
+documented in their own `README.md`, beside them in `tools/`.
 
 ---
 

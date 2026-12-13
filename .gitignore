@@ -1,9 +1,9 @@
 # Built and generated
-/sdk/build
-/sdk/inc/raylib
-/sdk/lib
-/sdk/rcsdk-*
-/sdk/vendor
+/build
+/inc/raylib
+/lib
+/rcsdk-*
+/vendor
 
 # raylib source backup
 /vendor.tlz

@@ -610,7 +610,7 @@ Opposite directions (Left/Right, Up/Down) are never active together:
 ## 12. Asset data formats
 
 Art and music are converted ahead of time into C data and compiled in. The project's `tools/` export its
-art and audio as C ([`tools/README.md`](tools/README.md)). These are the formats the SDK reads.
+art and audio as C (see `tools/README.md`, beside the editors). These are the formats the SDK reads.
 
 **Tiles.** A `const uint8_t` array of 16 bytes per tile. Each of the 8 rows is two bytes: first the low
 bits, then the high bits of its 8 pixels. Bit 7 is the leftmost pixel. Pixel value = (high bit << 1) | low
@@ -989,13 +989,12 @@ Per-frame values describe the most recently completed frame.
 
 - [Emscripten](https://emscripten.org/) (`emcc`, `emar`) on your `PATH`
 - GNU Make and `git`, and `tar`, `gzip` and `lzip` for `make dist`
-- Python 3 with tkinter, for the editors
 
 On Windows, run the build from a POSIX shell such as Git Bash or MSYS2.
 
 ### Targets
 
-Run `make` in `sdk/`. The paths in this section, other than the repository layout, are relative to it.
+Run `make` at the root of the repository. The paths in this section are relative to it.
 
 The first build looks for `lib/raylib/libraylib.web.a`. If it is missing it builds raylib 6.0 from
 `vendor/raylib`, cloning it from GitHub when that folder does not exist either.
@@ -1009,7 +1008,7 @@ The first build looks for `lib/raylib/libraylib.web.a`. If it is missing it buil
 | `make clean` | Removes intermediate files and the SDK folder, keeps raylib |
 | `make distclean` | Removes everything built or downloaded, and the packed SDK |
 
-> **Note:** make reads `.RECIPEPREFIX` as a single byte, so `sdk/GNUmakefile` must stay in ISO 8859-1
+> **Note:** make reads `.RECIPEPREFIX` as a single byte, so `GNUmakefile` must stay in ISO 8859-1
 > (Windows-1252). If `make` fails with "permission denied", check that your editor has not re-saved it as
 > UTF-8. `.gitattributes` keeps the encoding in the repository.
 
@@ -1028,17 +1027,17 @@ rcsdk-v1.0.0/
     └── bios.c
 ```
 
-The documentation and the editors are not part of the SDK folder; they stay in the repository.
+The documentation is not part of the SDK folder; it stays in the repository. The editors are not part of
+either: they are a project of their own.
 
 ### Repository layout
 
 | Path | Contents |
 | --- | --- |
-| `README.md`, `USAGE.md`, `GUIDE.md`, `LICENSE` | The introduction, this reference, the guide and the license |
-| `tools/` | Art and audio editors ([`tools/README.md`](tools/README.md)) |
-| `sdk/GNUmakefile` | The SDK's build |
-| `sdk/inc/rc_dev.h` | The library's header |
-| `sdk/src/` | SDK source: `core.c`, `display.c`, `dmg.c`, `audio.c`, `input.c`, `clock.c`, `save.c`, `platform.c` |
-| `sdk/bios/` | The BIOS a game builds in, `bios.c` and `bios.h`: `main()`, the logo and the scheme picker, and the save's open and stamp |
-| `sdk/vendor/`, `sdk/lib/`, `sdk/inc/raylib/`, `sdk/build/` | raylib source, built libraries, raylib's header and intermediate files (generated, not tracked) |
-| `sdk/rcsdk-v1.0.0/` | The built SDK (generated, not tracked) |
+| `README.md`, `USAGE.md`, `GUIDE.md` | The introduction, this reference and the guide |
+| `GNUmakefile` | The SDK's build |
+| `inc/rc_dev.h` | The library's header |
+| `src/` | SDK source: `core.c`, `display.c`, `dmg.c`, `audio.c`, `input.c`, `clock.c`, `save.c`, `platform.c` |
+| `bios/` | The BIOS a game builds in, `bios.c` and `bios.h`: `main()`, the logo and the scheme picker, and the save's open and stamp |
+| `vendor/`, `lib/`, `inc/raylib/`, `build/` | raylib source, built libraries, raylib's header and intermediate files (generated, not tracked) |
+| `rcsdk-v1.0.0/` | The built SDK (generated, not tracked) |

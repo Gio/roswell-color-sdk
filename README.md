@@ -66,7 +66,7 @@ a DMG program.
 ## §3.0 Contents of the Kit
 
 The Kit is supplied in two parts. The first is the library package, which is built
-from the `sdk/` folder and holds the following.
+from the Kit's source and holds the following.
 
 | Item | Description |
 | --- | --- |
