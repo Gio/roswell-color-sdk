@@ -334,22 +334,11 @@ struct rc_Music {
 };
 
 
-/* --- Random numbers ------------------------------------------------------ */
+/* --- System clock -------------------------------------------------------- */
 
-/* The seed the console powers on with, and returns to on rc_Reset(). */
-#define RC_SEED_DEFAULT 1u
+uint32_t rc_SystemClock(void);
 
-void rc_Seed(uint32_t Seed);
-
-uint32_t rc_SeedFromClock(void);
-
-uint32_t rc_SeedCurrent(void);
-
-uint32_t rc_Random(void);
-
-int rc_RandomBelow(int n);
-
-int rc_RandomRange(int Lo, int Hi);
+uint16_t rc_SystemCounter(void);
 
 
 /* --- DMG mode ------------------------------------------------------------ */
@@ -725,14 +714,6 @@ static inline bool rc__CheckHeld(const char *File, int Line, int b)     { rc__Ch
 static inline bool rc__CheckPressed(const char *File, int Line, int b)  { rc__CheckButtons(File, Line, b); return (rc_Pressed)(b); }
 static inline bool rc__CheckReleased(const char *File, int Line, int b) { rc__CheckButtons(File, Line, b); return (rc_Released)(b); }
 static inline void rc__CheckInputFeed(const char *File, int Line, int b) { rc__CheckButtons(File, Line, b); (rc_InputFeed)(b); }
-static inline int rc__CheckRandomBelow(const char *File, int Line, int n) {
-    RC__WARN_IF(n < 1, "rc_RandomBelow(%d) has nothing to choose from; it returns 0", n);
-    return (rc_RandomBelow)(n);
-}
-static inline int rc__CheckRandomRange(const char *File, int Line, int Lo, int Hi) {
-    RC__WARN_IF(Hi < Lo, "random range %d..%d is empty; it returns %d", Lo, Hi, Lo);
-    return (rc_RandomRange)(Lo, Hi);
-}
 static inline void rc__CheckShade(const char *File, int Line, int s) {
     RC__RANGE("shade", s, 0, RC_DMG_SHADES - 1);
 }
@@ -797,8 +778,6 @@ static inline void rc__CheckReset(void)                  { (rc_Reset)(); rc__Dbg
 #define rc_Pressed(...)         rc__CheckPressed(__FILE__, __LINE__, __VA_ARGS__)
 #define rc_Released(...)        rc__CheckReleased(__FILE__, __LINE__, __VA_ARGS__)
 #define rc_InputFeed(...)       rc__CheckInputFeed(__FILE__, __LINE__, __VA_ARGS__)
-#define rc_RandomBelow(...)     rc__CheckRandomBelow(__FILE__, __LINE__, __VA_ARGS__)
-#define rc_RandomRange(...)     rc__CheckRandomRange(__FILE__, __LINE__, __VA_ARGS__)
 #define rc_DmgBgShades(...)     rc__CheckDmgBgShades(__FILE__, __LINE__, __VA_ARGS__)
 #define rc_DmgSpriteShades(...) rc__CheckDmgSpriteShades(__FILE__, __LINE__, __VA_ARGS__)
 #define bios__DmgBgColors(...)     bios__CheckDmgBgColors(__FILE__, __LINE__, __VA_ARGS__)

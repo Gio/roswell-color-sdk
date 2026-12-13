@@ -10,7 +10,7 @@ described in full in [`USAGE.md`](USAGE.md).
 5. [Art and audio from the editors](#5-art-and-audio-from-the-editors)
 6. [Tiles by hand](#6-tiles-by-hand)
 7. [Music by hand](#7-music-by-hand)
-8. [Random numbers you can replay](#8-random-numbers-you-can-replay)
+8. [The system clock](#8-the-system-clock)
 9. [Saving progress](#9-saving-progress)
 10. [A DMG game](#10-a-dmg-game)
 11. [A debug build](#11-a-debug-build)
@@ -205,19 +205,37 @@ static const rc_Music Song = { Events, 3, 60, 0 };   // loops to frame 0
 
 ---
 
-## 8. Random numbers you can replay
+## 8. The system clock
 
-The console starts every run from the same seed. To vary runs and still be able to replay one, seed from
-the clock and report the seed:
+`rc_SystemClock()` is the time of day in seconds. The library has no random numbers of its own, so a game
+that wants them seeds its own generator from the clock, and reports the seed to be able to replay a run:
 
 ```c
-printf("seed %u\n", (unsigned)rc_SeedFromClock());     // in rc_GameStart()
-...
-rc_Seed(ReportedSeed);      // replays that run exactly
+static uint32_t Seed;
+
+void rc_GameStart(void)
+{
+    Seed = rc_SystemClock();
+    printf("seed %u\n", (unsigned)Seed);    // set Seed to a reported one to replay that run
+    ...
+}
 ```
 
-For dice, use `rc_RandomBelow(6)` or `rc_RandomRange(1, 6)`, not `rc_Random() % 6`, which favors some
-values.
+The clock also tells days apart, for something that changes once a day:
+
+```c
+uint32_t Day = rc_SystemClock() / 86400;    // changes at midnight UTC
+```
+
+Two runs started in the same second get the same clock seed. `rc_SystemCounter()` tells apart the frames
+within a second, so mixing it in when the player first presses Start, which no two players time alike,
+sets them apart:
+
+```c
+if (rc_Pressed(RC_BTN_START)) Seed ^= rc_SystemCounter();
+```
+
+The counter runs in game time and holds still during a frame, so it cannot time the game's own code.
 
 ---
 

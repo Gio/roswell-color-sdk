@@ -38,8 +38,9 @@ void rc__AudioFrame(int16_t Out[RC_AUDIO_FRAME_SAMPLES * 2]);
 void rc__InputReset(void);
 void rc__InputUpdate(uint8_t Physical);
 
-/* Random numbers (rng.c) */
-void rc__RngReset(void);
+/* System clock (clock.c) */
+void rc__ClockStart(void);   /* power-on: clears the system counter */
+void rc__ClockFrame(void);   /* advances the system counter by one frame */
 
 /* Core (core.c) */
 void rc__FrameBegin(void);

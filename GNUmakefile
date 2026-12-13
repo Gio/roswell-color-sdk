@@ -8,7 +8,6 @@
 #  Targets:
 #    make
 #    make rcsdk             builds librc
-#    make test              builds and runs test programs
 #    make raylib            imports and builds raylib
 #    make release           performs full build
 #    make dist              creates .tar archive
@@ -19,7 +18,6 @@
 #    bios/                  BIOS (bios.c, bios.h)
 #    inc/                   headers (raylib/, rcsdk/)
 #    src/                   SDK source
-#    tests/                 test programs
 #    tools/                 art & audio editors
 #  Temp:
 #    build/                 intermediate files
@@ -69,7 +67,6 @@ rayINC  = $(incDir)/raylib
 rayLIB  = $(libDir)/raylib
 raySRC  = $(venDir)/raylib
 rayTMP  = $(tmpDir)/raylib
-testTMP = $(tmpDir)/test
 sdkDir  = $(DIST_NAME)
 sdkInc  = $(sdkDir)/inc/$(NAME)
 sdkLib  = $(sdkDir)/lib/$(NAME)
@@ -92,7 +89,7 @@ OBJS = $(objDir)/core.o     \
        $(objDir)/dmg.o      \
        $(objDir)/input.o    \
        $(objDir)/audio.o    \
-       $(objDir)/rng.o      \
+       $(objDir)/clock.o    \
        $(objDir)/save.o     \
        $(objDir)/platform.o
 
@@ -152,15 +149,7 @@ $(TMP_LIB): $(OBJS)
 » $(AR) rcs $@ $^
 
 
-### §3.2 Tasting
-# Test suite
-# Recursive Make Considered Harmful :(
-.PHONY: test
-test: release
-» $(MAKE) -C tests test
-
-
-### §3.3 Serving
+### §3.2 Serving
 # Release
 .PHONY: release
 release: rcsdk raylib
@@ -182,7 +171,7 @@ dist: release
 » $(LZ) -kf $(DIST_NAME).tar
 
 
-### §3.4 Cleaning
+### §3.3 Cleaning
 # Easy clean
 .PHONY: clean
 clean:

@@ -45,9 +45,11 @@ address bus. Its principal characteristics are as follows.
 | **Controls** | A direction pad and four buttons: A, B, C, and START |
 | **Cartridge RAM** | None, or from 4K to 128K bytes of battery-backed RAM for the program's saved data |
 
-The Kit's library provides functions for music and for sound effects, which share
-the four channels, and a random number generator which can be started from a given
-seed so that a sequence can be repeated.
+The Unit also keeps the time of day in a real-time clock, which the program reads
+in seconds. The microcontroller is driven by a 4.194304 MHz crystal, and its
+16-bit free-running counter counts the processor clock through a divide-by-16
+prescaler, returning to zero once each second. The Kit's library provides
+functions for music and for sound effects, which share the four channels.
 
 ### §2.1 The Roswell Pod
 

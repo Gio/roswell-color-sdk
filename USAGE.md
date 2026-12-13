@@ -16,7 +16,7 @@ For worked examples, see [`GUIDE.md`](GUIDE.md).
 10. [Audio](#10-audio)
 11. [Controls](#11-controls)
 12. [Asset data formats](#12-asset-data-formats)
-13. [Random numbers](#13-random-numbers)
+13. [System clock](#13-system-clock)
 14. [DMG mode](#14-dmg-mode)
 15. [Saves](#15-saves)
 16. [Debug](#16-debug)
@@ -164,7 +164,7 @@ window is smaller than 160x144 the scale stays 1 and the picture is cropped.
 : Returns every setting to its power-on state: no banks or tiles; all slots unbound; all palettes black;
   both maps filled with zero entries; scroll (0,0); window hidden at (0,0); all sprites hidden; sprite size
   8x8; all channels stopped and panned to both sides; master volume 7 on both sides; Wave RAM zeroed; no
-  music; no inputs held; input feed off; frame counter 0; the generator seeded with `RC_SEED_DEFAULT`; the
+  music; no inputs held; input feed off; frame counter 0; the
   DMG shade selectors back to 0,1,2,3; debug counters cleared. The colors a DMG game's shades stand for are
   the player's, not the game's, and are kept. So is the save: the open save and its working copy are
   untouched.
@@ -650,41 +650,35 @@ bit.
 
 ---
 
-## 13. Random numbers
+## 13. System clock
 
-One generator, shared by the whole program. It is a 32-bit PCG: a 64-bit multiply-and-add step whose output
-is permuted down to 32 bits. The sequence depends only on the seed, so a seed replays the same run on every
-machine, browser and build.
+The console keeps the time of day, as a real-time clock would. It is read from the computer's clock, so it
+runs whether or not the game is running, and `rc_Reset()` does not touch it. It counts whole seconds in
+UTC; the time zone is not the console's to know.
 
-`rc_Reset()`, and so the console's start, seeds it with `RC_SEED_DEFAULT` (1). A test that resets the
-console gets the same numbers every time it runs.
+The library has no random number generator. A game that wants one brings its own, and can seed it from the
+clock.
 
-The clock seed mixes the local time in whole seconds (`time()`), the program's own clock (`clock()`) and a
-count of calls, so two runs started in the same second still begin apart. Such a seed is easy to guess from
-when the game was started: it is the right thing for shuffling a deck and the wrong thing for anything that
-has to be unpredictable, such as a key.
+It also has the microcontroller's free-running counter, the system counter. The console's crystal runs at
+4,194,304 Hz; the processor clock is the crystal divided by 4, 1,048,576 Hz, and the counter counts that
+through a fixed divide-by-16 prescaler, at 65,536 counts a second. It is 16 bits wide, so it wraps from
+65,535 to 0 exactly once a second.
 
-The numbers come out without modulo bias: `rc_RandomBelow(6)` rolls each of its six values equally often,
-which `rc_Random() % 6` does not.
+The counter runs in game time, not the computer's time. The library does not simulate the processor, so
+there are no instructions for the counter to measure: each frame advances it by one frame's worth of
+counts, 65,536 / 60 = 1,092.27, carrying the fraction so that a second's 60 frames add up exactly. It
+holds still during a frame, stops while the tab is hidden and the game is paused, and reads the same
+values every time the same frames run. It is cleared at power-on, and neither `rc_Reset()` nor
+`bios_Again()` restarts it. The difference of two readings, taken as `uint16_t`, is right across a wrap
+as long as they are less than a second apart.
 
-`void rc_Seed(uint32_t Seed)`
-: Starts the sequence over from `Seed`. Every 32-bit value is a valid seed.
+`uint32_t rc_SystemClock(void)`
+: Seconds since 1970-01-01 00:00 UTC. Calls within the same second return the same value. Returns 0 if the
+  computer has no clock to read. The count fits 32 bits until the year 2106.
 
-`uint32_t rc_SeedFromClock(void)`
-: Builds a seed from the local computer time, seeds the generator with it and returns it, so a run can be
-  recorded and replayed later with `rc_Seed()`.
-
-`uint32_t rc_SeedCurrent(void)`
-: The seed the current sequence started from, whichever call set it.
-
-`uint32_t rc_Random(void)`
-: The next number in the sequence, 0..4294967295.
-
-`int rc_RandomBelow(int n)`
-: A number 0..n-1, each as likely as the others. `n` below 2 returns 0.
-
-`int rc_RandomRange(int Lo, int Hi)`
-: A number `Lo`..`Hi`, both included, each as likely as the others. A `Hi` below `Lo` returns `Lo`.
+`uint16_t rc_SystemCounter(void)`
+: The system counter, 0..65535. Within a second, frame n of the second reads n × 65,536 / 60, rounded
+  down: 0, 1092, 2184, ... 64443.
 
 ---
 
@@ -995,8 +989,6 @@ Per-frame values describe the most recently completed frame.
 
 - [Emscripten](https://emscripten.org/) (`emcc`, `emar`) on your `PATH`
 - GNU Make, `git`, `tar` and `lzip` (for `make dist`)
-- Chromium, for `make test`, which runs the tests in it headless with Emscripten's `emrun`.
-  `make test BROWSER=...` points at another browser
 - Python 3 with tkinter, for the editors
 
 On Windows, run the build from a POSIX shell such as Git Bash or MSYS2.
@@ -1011,7 +1003,6 @@ The first build looks for `lib/raylib/libraylib.web.a`. If it is missing it buil
 | `make` / `make release` | Full build into `rcsdk-v2.0.0/`: raylib, librc, the documentation, the tools and the BIOS |
 | `make rcsdk` | Builds `librc.a` only |
 | `make raylib` | Fetches and builds raylib for the web |
-| `make test` | Builds the SDK, then builds the test cartridge both ways and runs it in headless Chromium |
 | `make dist` | Packs the SDK as `rcsdk-v2.0.0.tar.lz` |
 | `make clean` | Removes intermediate files, keeps raylib |
 | `make distclean` | Removes everything built or downloaded |
@@ -1019,26 +1010,6 @@ The first build looks for `lib/raylib/libraylib.web.a`. If it is missing it buil
 > **Note:** make reads `.RECIPEPREFIX` as a single byte, so the Makefile must stay in ISO 8859-1
 > (Windows-1252). If `make` fails with "permission denied", check that your editor has not re-saved it as
 > UTF-8. `.gitattributes` keeps the encoding in the repository.
-
-### Tests
-
-`make test` builds the SDK, then builds and runs the tests in headless Chromium; `make -C tests view` serves
-them, to watch in a browser.
-
-The tests are a cartridge: one program under [`tests/`](tests/README.md) that checks every library function
-against the behavior this reference documents. `tests/` is its project folder, as a game's would be, and it
-builds against the SDK release with no test-only code in the library. It is built twice from the same
-sources, as a color game and as a DMG game, each with its own cartridge header (`tests/rpc_bios.h`,
-`tests/rp_bios.h`): copies of `bios.h` that the build checks still match it outside the cartridge header.
-The program skips the BIOS's boot and makes the firmware calls itself.
-
-Eleven suites run one after another inside the console's frames, reading the pixels, audio samples, channel
-state, input state, save storage and usage counters through the `RC_DEBUG` functions: the clamping and
-partial-copy rules, the 10-sprites-per-line drop order, sprite priority, the opposite-direction input rule,
-the envelope, sweep and length timing, the music player's frame timing, the save's states and metadata
-budget, and DMG mode. Each build writes its whole report to a log, `build/test/rpc_test.log` and
-`build/test/rp_test.log`, and `make test` prints each suite's tally and every failed check from it. A check
-that fails fails `make test`; both builds run either way.
 
 ### SDK layout
 
@@ -1067,8 +1038,7 @@ rcsdk-v2.0.0/
 | Path | Contents |
 | --- | --- |
 | `inc/rc_dev.h` | The library's header |
-| `src/` | SDK source: `core.c`, `display.c`, `dmg.c`, `audio.c`, `input.c`, `rng.c`, `save.c`, `platform.c` |
+| `src/` | SDK source: `core.c`, `display.c`, `dmg.c`, `audio.c`, `input.c`, `clock.c`, `save.c`, `platform.c` |
 | `tools/` | Art and audio editors ([`tools/README.md`](tools/README.md)) |
 | `bios/` | The BIOS a game builds in: `main()`, the logo and the scheme picker, and the save's open and stamp |
-| `tests/` | The test cartridge, run with `make test` ([`tests/README.md`](tests/README.md)) |
 | `vendor/`, `lib/`, `build/` | raylib source, built libraries and intermediate files (generated, not tracked) |

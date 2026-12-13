@@ -28,7 +28,6 @@ void rc_Reset(void)
     rc__DisplayReset();
     rc__AudioReset();
     rc__InputReset();
-    rc__RngReset();
     memset(Audio, 0, sizeof Audio);
     Frames = 0;
     Debug = false;
@@ -42,6 +41,7 @@ void rc_Reset(void)
 void bios__Init(const char *Title)
 {
     if (!Windowed) {
+        rc__ClockStart();
         rc__PlatformInit(Title ? Title : "Roswell Color");
         Windowed = true;
     }
@@ -87,6 +87,7 @@ void rc__FrameEnd(void)
     rc__AudioFrame(Audio);
     if (Windowed) rc__PlatformAudio(Audio);
     Frames++;
+    rc__ClockFrame();
     if (Debug) ReportDropped();
 }
 
