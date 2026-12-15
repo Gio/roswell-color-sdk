@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
-"""arted: a folder of game art (an art project) - the editor, and the export to Roswell Color C data.
+"""arted: the art editor, and its export to Roswell Color C data.
 
-The art project is the source of the game's art: this edits, checks and exports it. By default it is the
-project's assets/ folder (the folder above tools/), and it exports to data/art/. Standard library only
-(tkinter for the editor).
+Standard library only; tkinter for the editor.
 
     python tools/arted.py [art dir]                        the editor
     python tools/arted.py export [art dir] [C out dir]     export to C       default C out dir: the project's
@@ -11,7 +9,7 @@ project's assets/ folder (the folder above tools/), and it exports to data/art/.
     python tools/arted.py new [art dir] [C out dir]        make a blank art project there (--dmg: a DMG one)
     python tools/arted.py import <art dir> <source>...     add art from elsewhere to it, and save
 
-The editor, the project's files and the export are described in tools/README.md.
+See README.md.
 """
 import copy
 import functools
@@ -28,38 +26,35 @@ try:
     import tkinter as tk
     from tkinter import colorchooser, filedialog, messagebox, ttk
     from tkinter import font as tkfont
-except ImportError:     # no Tk (a bare Linux Python): export and check still work, the editor does not
+except ImportError:     # no Tk: only the commands without a display work
     tk = ttk = types.SimpleNamespace(Frame=object, Canvas=object, Entry=object)
 
 FLIP_X, FLIP_Y, SLOT1, PRIORITY = 0x20, 0x40, 0x08, 0x80
 SUBSETS = [[s for s in range(4) if s != k] for k in range(4)]
 MAX_SPRITE_TILES = MAX_BG_TILES = 512   # RC_MAX_SPRITE_TILES, RC_MAX_BG_TILES
-MAX_SCENE_TILES = 256                 # a scene's tiles fit one slot, next to the font and the rest
+MAX_SCENE_TILES = 256                 # one slot
 DMG_SLOT_TILES = 256                    # RC_DMG_MAX_BG_TILES, RC_DMG_MAX_SPRITE_TILES: a DMG game's one slot
-DMG_SPRITE_ATTR = 0x01 | FLIP_X | FLIP_Y | PRIORITY   # what a DMG sprite part's attr holds: OBP0 or OBP1, and these
+DMG_SPRITE_ATTR = 0x01 | FLIP_X | FLIP_Y | PRIORITY   # the attr bits a DMG sprite part may hold
 MAX_PARTS = 40                          # RC_MAX_SPRITES
-BG_SLOTS = 8                            # RC_BG_PALETTES: the background palette numbers a map cell can name
-AS_PREVIEW = '(as preview)'             # what a background slot shows when it names no palette of its own
-FONT_MAX_SIZE = 4                       # a glyph is up to 4x4 tiles
-FONT_MAX_TILES = 512                    # a font fits one bank
-OLD_FONT_CHARS = ''.join(map(chr, range(0x20, 0x80)))   # fonts saved before "chars": ASCII 0x20..0x7F
+BG_SLOTS = 8                            # RC_BG_PALETTES
+AS_PREVIEW = '(as preview)'             # a background slot that names no palette
+FONT_MAX_SIZE = 4                       # glyph size limit, in tiles
+FONT_MAX_TILES = 512                    # one bank
+OLD_FONT_CHARS = ''.join(map(chr, range(0x20, 0x80)))   # fonts saved without "chars"
 NEW_FONT_CHARS = ''.join(map(chr, range(0x20, 0x7f)))   # a new font: printable ASCII
-GRAYS = ('#ffffff', '#aaaaaa', '#555555', '#000000')    # a new palette, light to dark
-OFF = ('#8bac0f',) * 4                                  # a dark screen: every shade the console's own green
-# The three DMG color schemes the editor holds, shade 0 first, as the console resolves a shade to a color.
-# A DMG game writes shade selectors and never a color, and the library holds no scheme at all, so these are
-# the editor's: every DMG project has them in front of its own, exports them as ART_DMG_SCHEMES, and cannot
-# change them. The names hold a space, which NAME_RE keeps out of a palette's or a project scheme's, so
-# nothing in a project can take one.
+GRAYS = ('#ffffff', '#aaaaaa', '#555555', '#000000')    # a new palette
+OFF = ('#8bac0f',) * 4                                  # a dark screen
+# The editor's own DMG schemes, shade 0 first: in every DMG project, never saved or edited.
+# Their names hold a space, which NAME_RE refuses, so no name in a project can clash.
 SCHEMES = {'DMG greenscale': ('#9cbd08', '#8cad08', '#316331', '#083908'),
            'DMG grayscale': ('#ffffff', '#a5a5a5', '#525252', '#000000'),
            'DMG inverted': ('#000000', '#008484', '#ffde00', '#ffffff')}
-DMG_BOOT = 'DMG greenscale'                             # the scheme a DMG game boots in: its default preview
-RAMPS = ('bg', 'obp0', 'obp1')      # a scheme's three ramps, in the order a console pushes them
-MAX_METATILES = 256                     # a metatile's ID is its place in the list, and a game keeps it in a byte
+DMG_BOOT = 'DMG greenscale'                             # a DMG game's boot scheme: its default preview
+RAMPS = ('bg', 'obp0', 'obp1')      # a scheme's ramps, in push order
+MAX_METATILES = 256                     # a metatile ID fits a byte
 NAME_RE = re.compile(r'^[A-Za-z][A-Za-z0-9_]*$')
 GENERATED = 'GENERATED by tools/arted.py'
-OLD_GENERATED = ('GENERATED by tools/artc.py', 'GENERATED by tools/art.py')   # what earlier versions wrote
+OLD_GENERATED = ('GENERATED by tools/artc.py', 'GENERATED by tools/art.py')   # earlier tool names
 
 
 # ================================================================ tiles
@@ -94,8 +89,7 @@ def rotate(t):
 
 
 def flood(t, x, y, v, w=8, h=8):
-    """Fills the 4-connected area of the color at (x, y) of w x h pixels t with v. Returns whether anything
-    changed."""
+    """Fills the 4-connected area at (x, y) of w x h pixels t with v. Returns whether anything changed."""
     old = t[y * w + x]
     if old == v:
         return False
@@ -147,6 +141,11 @@ def default_fallback(chars):
     return '?' if '?' in chars else ' ' if ' ' in chars else chars[:1]
 
 
+def fallback_ok(fb, chars):
+    """Whether fb is one of chars."""
+    return isinstance(fb, str) and len(fb) == 1 and fb in chars
+
+
 def glyph_of(f, ch):
     """The glyph a font draws ch with: its own, else the fallback's, else glyph 0."""
     g = f['chars'].find(ch)
@@ -181,7 +180,7 @@ def glyph_put(f, g, px):
 
 
 def font_resize(f, w, h):
-    """Makes every glyph w x h tiles, keeping its top-left pixels (cut or padded with 0)."""
+    """Makes every glyph w x h tiles, keeping its top-left pixels."""
     ow, oh = f['size']
     old = [glyph_get(f, g) for g in range(len(f['chars']))]
     f['size'] = [w, h]
@@ -195,14 +194,14 @@ def font_resize(f, w, h):
 
 
 def font_set_chars(f, chars):
-    """Gives the font these characters; each glyph stays with its character, new ones are blank.
-    Returns how many glyphs with pixels were dropped."""
+    """Sets the font's characters, keeping each glyph with its character; new ones are blank.
+    Returns how many drawn glyphs were dropped."""
     n = f['size'][0] * f['size'][1]
     old = {ch: f['tiles'][g * n:(g + 1) * n] for g, ch in enumerate(f['chars'])}
     lost = sum(1 for ch, ts in old.items() if ch not in chars and any(any(t) for t in ts))
     f['tiles'][:] = [t for ch in chars for t in (old.get(ch) or [blank_tile() for _ in range(n)])]
     f['chars'] = chars
-    if f.get('fallback') not in chars or not f.get('fallback'):
+    if not fallback_ok(f.get('fallback'), chars):
         f['fallback'] = default_fallback(chars)
     return lost
 
@@ -222,13 +221,12 @@ def chars_problem(chars):
 
 
 def chars_text(chars):
-    """chars as typed in the editor: \\ for a backslash, \\xNN for anything that does not show."""
+    """chars as typed: \\ for a backslash, \\xNN for a character that does not show."""
     return ''.join('\\\\' if c == '\\' else c if c.isprintable() else '\\x%02x' % ord(c) for c in chars)
 
 
 def fallback_text(ch):
-    """The fallback as the one-character field shows it. A space goes as \\x20: an entry that looks
-    empty but holds a character is how you end up typing a second one by mistake."""
+    """The fallback as its field shows it: a space as \\x20, so the field never looks empty."""
     return '\\x20' if ch == ' ' else chars_text(ch)
 
 
@@ -284,7 +282,7 @@ def rgb15(c):
 
 @functools.lru_cache(maxsize=None)
 def shown(h):
-    """The color the console shows for "#rrggbb", as "#rrggbb" (each channel cut to 5 bits)."""
+    """The color the console shows for "#rrggbb", as "#rrggbb" (5 bits a channel)."""
     q = rgb15(parse_hex(h))
     return to_hex([(v << 3) | (v >> 2) for v in (q & 31, (q >> 5) & 31, (q >> 10) & 31)])
 
@@ -295,14 +293,19 @@ def cid(s):
     return re.sub(r'^_|_$', '', re.sub(r'[^A-Za-z0-9]+', '_', s)).upper()
 
 
+def name_key(s):
+    """What two names must not share: their C part without underscores (a_1 and A1 clash)."""
+    return cid(s).replace('_', '')
+
+
 def scheme_symbol(name):
-    """A scheme's place in ART_DMG_SCHEMES, as art.h names it: ART_DMG_<NAME>. The editor's own are called
-    "DMG ..." already, so DMG greenscale is ART_DMG_GREENSCALE, not ART_DMG_DMG_GREENSCALE."""
+    """ART_DMG_<NAME> of a scheme; the editor's "DMG ..." schemes drop the "DMG "."""
     return 'ART_DMG_' + cid(name[len('DMG '):] if name in SCHEMES else name)
 
 
-# What a project's own scheme may not come out as in C: the three the editor holds, and the table and its count.
+# The C names a project scheme may not take.
 TAKEN_SCHEME_SYMBOLS = {scheme_symbol(n) for n in SCHEMES} | {'ART_DMG_SCHEMES', 'ART_DMG_SCHEME_COUNT'}
+TAKEN_SCHEME_KEYS = {name_key(s) for s in TAKEN_SCHEME_SYMBOLS}
 
 
 # ================================================================ JSON layout
@@ -311,8 +314,7 @@ def has_obj(v):
 
 
 def fmt(v, ind=0):
-    """The JSON layout: a container goes on one line when it holds no objects and fits
-    in 160 columns, so a save rewrites only what changed."""
+    """JSON text: a container holding no objects goes on one line when it fits 160 columns."""
     c = dumps(v)
     if not isinstance(v, (list, dict)) or not v or (not has_obj(v) and ind + len(c) <= 160):
         return c
@@ -323,8 +325,7 @@ def fmt(v, ind=0):
 
 
 def dumps(v):
-    """Compact JSON, UTF-8, with the characters that do not show (DEL, the C1 controls, no-break and soft
-    hyphen) written as \\uNNNN, like the C0 controls already are."""
+    """Compact UTF-8 JSON, with DEL, the C1 controls, no-break space and soft hyphen as \\uNNNN."""
     return re.sub('[\x7f-\xa0\xad]', lambda m: '\\u%04x' % ord(m.group()),
                   json.dumps(v, separators=(',', ':'), ensure_ascii=False))
 
@@ -341,22 +342,22 @@ def write_text(path, text):
 
 
 # ================================================================ paths
-PROJECT_DIR = Path(__file__).resolve().parent.parent   # the game project: the folder above tools/
-DEFAULT_ART = PROJECT_DIR / 'assets'                   # the art project when no folder is given
+PROJECT_DIR = Path(__file__).resolve().parent.parent   # the folder above tools/
+DEFAULT_ART = PROJECT_DIR / 'assets'                   # the default art project
 
 
 def default_export(root):
-    """Where a project in root exports to when its art.json does not say: data/art beside root."""
+    """The default export folder: data/art beside root."""
     return Path(root).parent / 'data' / 'art'
 
 
 def default_include(root):
-    """Where a project in root writes art.h when its art.json does not say: inc beside root."""
+    """The default art.h folder: inc beside root."""
     return Path(root).parent / 'inc'
 
 
 def rel_path(path, start):
-    """path relative to start, with / between parts (absolute when they are on different drives)."""
+    """path relative to start, with /; absolute across drives."""
     try:
         return Path(os.path.relpath(Path(path).resolve(), Path(start).resolve())).as_posix()
     except ValueError:
@@ -364,7 +365,7 @@ def rel_path(path, start):
 
 
 def source_name(root, out):
-    """How the generated C names the project it came from: its path from the folder it shares with out."""
+    """The project's path as the generated C names it: relative to the folder it shares with out."""
     root, out = Path(root).resolve(), Path(out).resolve()
     try:
         common = Path(os.path.commonpath([root, out]))
@@ -374,8 +375,7 @@ def source_name(root, out):
 
 
 # ================================================================ the project
-# kind: (Project list, folder (and art.json list), the key that names one). In this order: what a thing names
-# (a preview palette, a tile set) comes before it.
+# kind: (Project attribute, folder and art.json key, name key), each after what it names.
 THINGS = {'palette': ('palettes', 'palettes', 'name'), 'scheme': ('schemes', 'schemes', 'name'),
           'font': ('fonts', 'fonts', 'name'),
           'tileset': ('tilesets', 'tiles', 'name'), 'sprite': ('sprites', 'sprites', 'name'),
@@ -385,12 +385,13 @@ KIND_NAMES = {'palette': 'palette', 'scheme': 'scheme', 'font': 'font', 'tileset
 
 
 def prepare(kind, d):
-    """A thing's JSON value d as the project keeps it in memory (tiles as bytearrays, defaults filled in)."""
+    """A thing's JSON as kept in memory: tiles as bytearrays, defaults filled in."""
     if kind == 'font':
         d['tiles'] = [tile_from_rows(t) for t in d['tiles']]
         d.setdefault('size', [1, 1])
         d.setdefault('chars', OLD_FONT_CHARS)
-        d.setdefault('fallback', default_fallback(d['chars']))
+        if not isinstance(d.get('fallback'), str):     # missing or null
+            d['fallback'] = default_fallback(d['chars'])
     elif kind == 'tileset':
         d['tiles'] = [tile_from_rows(t) for t in d.get('tiles', [])]
         d.setdefault('desc', '')
@@ -400,8 +401,7 @@ def prepare(kind, d):
 
 
 class Project:
-    """All of assets/ in memory. Tiles are bytearrays of 64 pixels; map cells, metatile cells and sprite
-    parts are lists, so the editor can change them in place."""
+    """An art project in memory. Tiles are bytearrays of 64 pixels; cells and parts are lists."""
 
     def __init__(self, root):
         self.root = Path(root)
@@ -410,10 +410,7 @@ class Project:
 
     @classmethod
     def create(cls, root, out=None, dmg=False):
-        """Writes a blank art project to root (made if missing), which must not have one yet: the grayscale
-        and off palettes and a blank font, no tile sets, sprites, metatiles or scenes. out is where it
-        exports the C to (default: default_export); art.h goes to default_include. dmg makes it a DMG
-        project, whose font is shown in the scheme a DMG game boots in. Returns it."""
+        """Writes a blank art project to root, which must have none, and returns it."""
         root = Path(root)
         if (root / 'art.json').exists():
             raise FileExistsError('%s already has an art project (art.json)' % root)
@@ -423,9 +420,9 @@ class Project:
                       'include': rel_path(default_include(root), root)}
         if dmg:
             p.settings['dmg'] = True
-        p.palettes = [{'name': 'grayscale', 'colors': list(GRAYS)}, {'name': 'off', 'colors': list(OFF)}]
+        p.palettes = [] if dmg else [{'name': 'grayscale', 'colors': list(GRAYS)}, {'name': 'off', 'colors': list(OFF)}]
         p.fonts = [blank_font('main', DMG_BOOT if dmg else 'grayscale')]
-        p.schemes = []      # the three the editor holds are always there; these would be the project's own
+        p.schemes = []      # the project's own; the locked three are not kept here
         p.tilesets, p.sprites, p.metatiles, p.scenes = [], [], [], []
         p.save()
         return p
@@ -448,15 +445,17 @@ class Project:
     # ---- saving
     def documents(self):
         """(relative path, JSON value) for every file of the project."""
-        idx = {'palettes': [p['name'] for p in self.palettes]}
-        if self.schemes:            # a project without its own schemes keeps the key out of art.json
+        idx = {}
+        if self.palettes:           # each only when it has any
+            idx['palettes'] = [p['name'] for p in self.palettes]
+        if self.schemes:
             idx['schemes'] = [x['name'] for x in self.schemes]
         idx.update({'fonts': [f['name'] for f in self.fonts],
                     'tiles': [t['name'] for t in self.tilesets], 'sprites': [s['name'] for s in self.sprites],
                     'metatiles': [m['name'] for m in self.metatiles], 'scenes': [p['id'] for p in self.scenes],
                     'export': self.settings['export'], 'include': self.settings['include']})
         if self.dmg:
-            idx['dmg'] = True       # a color project's art.json is left as it was
+            idx['dmg'] = True       # only in a DMG project
         yield 'art.json', idx
         for p in self.palettes:
             yield 'palettes/%s.json' % p['name'], p
@@ -483,8 +482,8 @@ class Project:
             yield 'scenes/%s.json' % p['id'], d
 
     def save(self):
-        """Writes every file whose text changed. A thing that was renamed or deleted has
-        its old file removed (only files this project loaded or saved, nothing else in the folder)."""
+        """Writes the files whose text changed and removes those of renamed or deleted things.
+        Returns how many files it changed."""
         written, now = 0, set()
         for rel, v in self.documents():
             written += write_text(self.root / rel, fmt(v) + '\n')
@@ -500,70 +499,67 @@ class Project:
             else:
                 f.unlink()
                 if f.parent != self.root and not any(f.parent.iterdir()):
-                    f.parent.rmdir()        # a kind's folder that has nothing left
+                    f.parent.rmdir()        # a kind's folder left empty
             written += 1
         self.files = now
         return written
 
     def export_dir(self):
-        """Where the C goes: the folder art.json names, relative to the project."""
+        """Where the C goes."""
         return Path(os.path.normpath(self.root / self.settings['export']))
 
     def include_dir(self):
-        """Where art.h goes: the folder art.json names, relative to the project."""
+        """Where art.h goes."""
         return Path(os.path.normpath(self.root / self.settings['include']))
 
     # ---- lookups
     @property
     def dmg(self):
-        """True when this is a DMG project: art for a DMG game, which the editor holds to one 256-tile
-        slot per layer group, cells with no attributes and two sprite palettes, and shows in a DMG scheme."""
+        """Whether this is a DMG project."""
         return bool(self.settings.get('dmg'))
 
     def locked_schemes(self):
-        """The three schemes the editor holds. Every DMG project has them, in front of its own, and no
-        project can change or remove them, so they mean the same thing everywhere."""
+        """The editor's three schemes."""
         return [{'name': n, 'bg': list(r), 'obp0': list(r), 'obp1': list(r)} for n, r in SCHEMES.items()]
 
     def all_schemes(self):
-        """Every scheme a DMG game could be shown in: the three the editor holds, then the project's own
-        in its order, which is the order they are exported and numbered in."""
+        """The locked schemes, then the project's own: the export order."""
         return self.locked_schemes() + self.schemes
 
     def scheme(self, name):
-        """The project's own scheme with this name, or None. The locked three are not in here."""
+        """The project's own scheme with this name, or None."""
         return next((x for x in self.schemes if x['name'] == name), None)
 
+    def preview_scheme(self, name):
+        """The scheme a preview names in a DMG project: a locked one or the project's own, else DMG_BOOT."""
+        x = self.scheme(name)
+        if x is not None:
+            return x
+        n = name if name in SCHEMES else DMG_BOOT
+        return {'name': n, 'bg': list(SCHEMES[n]), 'obp0': list(SCHEMES[n]), 'obp1': list(SCHEMES[n])}
+
     def palette(self, name):
-        """The palette a preview names: one of the project's, a DMG scheme (its background ramp), or one
-        of the project's schemes. The first palette when the name is none of those, so a preview that
-        named a palette that is gone still shows something."""
-        if name in SCHEMES:
-            return {'name': name, 'colors': list(SCHEMES[name])}
+        """The palette a preview names. A DMG project has only schemes (a scheme's bg ramp, else
+        DMG_BOOT's); a color one only palettes (else the first palette)."""
+        if self.dmg:
+            x = self.preview_scheme(name)
+            return {'name': x['name'], 'colors': list(x['bg'])}
         for p in self.palettes:
             if p['name'] == name:
                 return p
-        x = self.scheme(name)
-        if x is not None:
-            return {'name': name, 'colors': list(x['bg'])}
-        if self.dmg:
-            return {'name': DMG_BOOT, 'colors': list(SCHEMES[DMG_BOOT])}
         return self.palettes[0] if self.palettes else {'name': '?', 'colors': list(GRAYS)}
 
     def ramp(self, name, which=0):
-        """The colors a preview resolves to: ramp 0 is what the background is shown in, 1 and 2 what
-        sprite palettes 0 and 1 are. A palette is one ramp, so for one all three are the same."""
-        x = self.scheme(name)
-        if x is not None:
-            return list(x[RAMPS[which if 0 <= which < len(RAMPS) else 0]])
+        """The colors a preview names: ramp 0 the background, 1 and 2 sprite palettes 0 and 1."""
+        if self.dmg:
+            return list(self.preview_scheme(name)[RAMPS[which if 0 <= which < len(RAMPS) else 0]])
         return list(self.palette(name)['colors'])
 
     def palette_names(self):
-        """What a preview can name, in the order the editor offers them: a DMG project's art is shown
-        in a scheme first, a color game's in the project's own palettes."""
-        names = [p['name'] for p in self.palettes]
-        schemes = list(SCHEMES) + [x['name'] for x in self.schemes]
-        return schemes + names if self.dmg else names + schemes
+        """What a preview can name: schemes in a DMG project, palettes in a color one."""
+        if self.dmg:
+            return list(SCHEMES) + [x['name'] for x in self.schemes]
+        return [p['name'] for p in self.palettes]
 
     def tileset(self, name):
         """The tile set with this name, or None."""
@@ -586,12 +582,11 @@ class Project:
 
 # ================================================================ tile references
 def tile_users(proj, owner, kind):
-    """Every place a tile set's tiles are used, as (cell list, index of the tile number in it, label).
-    owner/kind: (tile set, scene or font, 'tiles')."""
+    """Every use of owner's tiles, as (cell list, index of its tile number, label)."""
     out = []
     if any(owner is t for t in proj.tilesets):
         for x in proj.tile_set_users(owner):
-            k = 2 if 'box' in x else 0     # a sprite part is [dx, dy, tile, attr], a metatile cell [tile, attr]
+            k = 2 if 'box' in x else 0     # part [dx, dy, tile, attr]; cell [tile, attr]
             for i, fr in enumerate(x['frames']):
                 out += [(c, k, '%s[%d]' % (x['name'], i)) for c in fr]
     elif 'map' in owner:
@@ -601,8 +596,7 @@ def tile_users(proj, owner, kind):
 
 
 def tile_docs(proj, owner):
-    """What a change to owner's tiles may change, for undo: owner, and for a tile set the sprites and
-    metatiles drawn from it (their tile numbers move when tiles are deleted or merged)."""
+    """What a change to owner's tiles may change, for undo: owner, and a tile set's users."""
     return [owner] + (proj.tile_set_users(owner) if any(owner is t for t in proj.tilesets) else [])
 
 
@@ -611,7 +605,7 @@ def tile_uses(proj, owner, kind, t):
 
 
 def delete_tiles(proj, owner, kind, doomed):
-    """Removes the given tile numbers (none may be in use) and renumbers every reference after them."""
+    """Removes the tile numbers doomed (none in use) and renumbers the references."""
     doomed = set(doomed)
     keep = [i for i in range(len(owner[kind])) if i not in doomed]
     new = {old: n for n, old in enumerate(keep)}
@@ -626,8 +620,7 @@ def unused_tiles(proj, owner, kind):
 
 
 def find_copies(tiles):
-    """{tile: (earlier tile, flips)} for every tile that is a copy or a mirror image of an earlier one:
-    tile == the earlier tile drawn with those flips."""
+    """{tile: (earlier tile, flips)} for each tile that is an earlier one drawn with those flips."""
     seen, out = {}, {}
     for i, t in enumerate(tiles):
         fx = flip_x(t)
@@ -642,8 +635,7 @@ def find_copies(tiles):
 
 
 def merge_copies(proj, owner, kind, copies):
-    """Points everything that uses a copy (from find_copies) at the original, with the flips that make
-    it look the same, and removes the copies."""
+    """Points the users of each copy at its original, with flips, and removes the copies."""
     for cell, k, _ in tile_users(proj, owner, kind):
         if cell[k] in copies:
             j, f = copies[cell[k]]
@@ -660,17 +652,16 @@ FOLDER_KINDS = {folder: kind for kind, (_, folder, _) in THINGS.items()}
 
 
 def unique_name(items, key, base):
-    """base, or base_2, base_3, ... : the first that no item's key comes out as in C."""
-    taken = {cid(x[key]) for x in items}
+    """base, or base_2, base_3, ... : the first whose name_key no item has."""
+    taken = {name_key(x[key]) for x in items}
     name, k = base, 2
-    while cid(name) in taken:
+    while name_key(name) in taken:
         name, k = '%s_%d' % (base, k), k + 1
     return name
 
 
 def thing_kind(path, d):
-    """What a thing's JSON file holds: its folder says (palettes/, fonts/, tiles/, ...), else its fields. None
-    when neither does."""
+    """What a thing's file holds, from its folder or else its fields; None if neither says."""
     kind = FOLDER_KINDS.get(Path(path).parent.name)
     if kind:
         return kind
@@ -682,7 +673,7 @@ def thing_kind(path, d):
 
 
 def read_thing(path):
-    """(kind, the thing ready for a project) from a thing's JSON file. Raises ValueError saying what is wrong."""
+    """(kind, thing) from a thing's JSON file. Raises ValueError saying what is wrong."""
     try:
         with open(path, encoding='utf-8') as f:
             d = json.load(f)
@@ -706,8 +697,7 @@ def read_thing(path):
 
 
 def art_root(path):
-    """The art project path belongs to: path itself, or the folder above or two above, whichever first has an
-    art.json. None if none has."""
+    """The art project path is in: path, or one or two folders above. None if none."""
     p = Path(path).resolve()
     for d in (p, p.parent, p.parent.parent):
         if (d / 'art.json').is_file():
@@ -716,11 +706,8 @@ def art_root(path):
 
 
 def plan_import(sources):
-    """Reads what importing sources would add, without changing any project. A source is a thing's JSON file, an
-    art project's folder (or its art.json), or a folder of things' JSON files (searched all the way down). A
-    sprite or metatile from inside an art project brings its tile set, and a font, tile set or scene its
-    preview palette. Returns (things, problems): things is [(kind, thing, group, where)], where group says
-    which things name each other (an art project, or the folder the files came from)."""
+    """What importing sources would add, changing nothing. Returns (things, problems); a thing is
+    (kind, thing, group, where), group being the project or folder whose things name each other."""
     things, problems, seen, projects = [], [], set(), {}
 
     def project(root):
@@ -768,14 +755,14 @@ def plan_import(sources):
             add(kind, d, str(root or src.resolve().parent), src)
         else:
             problems.append('%s: no such file or folder' % src)
-    # what they name, from the art project they came from (things grows as this goes, so names of names come too)
+    # bring along what they name (things grows, so names of names come too)
     for kind, d, group, where in things:
         if kind in ('sprite', 'metatile'):
             refs = [('tileset', d.get('tiles'))]
-        else:   # the preview and the background slots each name a palette or a scheme
+        else:   # the preview and the background slots name palettes or schemes
             names = [d.get('preview')] + (d['bg_palettes'] if isinstance(d.get('bg_palettes'), list) else [])
             refs = [(rk, n) for n in names for rk in ('palette', 'scheme')]
-        for rkind, rname in refs:   # whichever of the two is there comes along
+        for rkind, rname in refs:   # whichever kind exists
             if not isinstance(rname, str) or (group, rkind, cid(rname)) in seen:
                 continue
             root = Path(group)
@@ -789,15 +776,17 @@ def plan_import(sources):
 
 
 def merge_import(proj, things):
-    """Adds things (from plan_import) to proj, after what it has. A thing whose name is taken (as it comes out
-    in C) is renamed name_2, name_3, ..., unless it is the same as the thing there (or as one an earlier import
-    named so), which is used instead. What
-    the things name follows. Returns (added [(kind, name, name it had)], reused [(kind, name)], problems)."""
-    added, reused, problems, names = [], [], [], {}
-    for kind, (attr, _, key) in THINGS.items():     # what a thing names is merged before it
+    """Adds things after what proj holds, renaming a taken name to name_2, ..., or reusing an identical
+    thing; leaves out palettes from a DMG project and schemes from a color one. Returns
+    (added [(kind, name, old name)], reused [(kind, name)], left out [(kind, name)], problems)."""
+    added, reused, left, problems, names = [], [], [], [], {}
+    for kind, (attr, _, key) in THINGS.items():     # what a thing names is merged first
         items = getattr(proj, attr)
         for k, d, group, where in things:
             if k != kind:
+                continue
+            if kind == ('palette' if proj.dmg else 'scheme'):
+                left.append((kind, d[key]))
                 continue
             def renamed(n, rkinds):
                 return next((names[(group, rk, n)] for rk in rkinds if (group, rk, n) in names), n)
@@ -811,7 +800,7 @@ def merge_import(proj, things):
                     d['bg_palettes'] = [renamed(n, ('palette', 'scheme')) if isinstance(n, str) else n
                                         for n in d['bg_palettes']]
             old = d[key]
-            # the same thing already here, by its name or a name an earlier import gave it (name_2, ...)
+            # an identical thing already here, under its name or an earlier import's name_N
             same = re.compile(re.escape(cid(old)) + r'(_\d+)?')
             there = next((x for x in items if same.fullmatch(cid(x[key])) and dict(d, **{key: x[key]}) == x), None)
             if there is not None:
@@ -825,28 +814,29 @@ def merge_import(proj, things):
             if kind in ('sprite', 'metatile') and proj.tileset(d['tiles']) is None:
                 problems.append('%s %s: its tile set %s is not in the project; import it too, or pick another' %
                                 (KIND_NAMES[kind], d[key], d['tiles']))
-    return added, reused, problems
+    return added, reused, left, problems
 
 
-def import_report(added, reused, problems):
+def import_report(added, reused, left, problems):
     """What an import did, as lines."""
     out = ['Added %s %s%s' % (KIND_NAMES[k], n, ' (was %s: that name was taken)' % old if n != old else '')
            for k, n, old in added]
     out += ['Used the %s %s already here (the same as the one imported)' % (KIND_NAMES[k], n) for k, n in reused]
+    out += ['Left out %s %s: a %s project has no %ss' % (KIND_NAMES[k], n, 'DMG' if k == 'palette' else 'color',
+                                                        KIND_NAMES[k]) for k, n in left]
     return out + ['Problem: ' + p for p in problems]
 
 
 # ================================================================ checks
 def tile_limit(proj, what):
-    """How many tiles a tile set ('set'), a font ('font') or a scene ('scene') may hold. A DMG game
-    binds one 256-tile slot of a layer group where a color game binds two, so all three fit one slot."""
+    """How many tiles a 'set', 'font' or 'scene' may hold."""
     if proj.dmg:
         return DMG_SLOT_TILES
     return {'set': max(MAX_SPRITE_TILES, MAX_BG_TILES), 'font': FONT_MAX_TILES, 'scene': MAX_SCENE_TILES}[what]
 
 
 def rename_previews(proj, old, new):
-    """Points everything that shows art in the palette or scheme old (a preview, or a background slot) at new."""
+    """Points the previews and background slots that name old at new."""
     for d in proj.fonts + proj.tilesets + proj.scenes:
         if d.get('preview') == old:
             d['preview'] = new
@@ -855,13 +845,49 @@ def rename_previews(proj, old, new):
 
 
 def pal_hi(proj, hi):
-    """hi, or 1 in a DMG project, whose sprites have OBP0 and OBP1 and nothing more. 1, 3 and 7 hold all
-    the bits below them, so this is the mask as well as the highest number."""
+    """hi, or 1 in a DMG project; also the mask of the palette bits."""
     return 1 if proj.dmg else hi
 
 
+def c_names(proj):
+    """(C name, what makes it) for every name export_files() defines outside a function."""
+    out = []
+
+    def add(owner, *names):
+        out.extend((n, owner) for n in names)
+    add('art.h', 'ART_H', 'art_Part', 'art_Frame', 'art_Sprite', 'art_Metatile', 'art_Scene',
+        'ART_METATILE_COUNT', 'ART_METATILES', 'ART_SCENE_COUNT', 'ART_SCENES')
+    if proj.dmg:
+        add('art.h', 'art_Scheme', 'ART_DMG_SCHEME_COUNT', 'ART_DMG_SCHEMES')
+        for x in proj.all_schemes():
+            add('scheme ' + x['name'], scheme_symbol(x['name']))
+    else:
+        for p in proj.palettes:
+            n = 'ART_PAL_' + cid(p['name'])
+            add('palette ' + p['name'], n, n + '_SPR')
+    for f in proj.fonts:
+        P = 'ART_FONT_' + cid(f['name'])
+        add('font ' + f['name'], *(P + '_' + k for k in ('W', 'H', 'GLYPH_COUNT', 'TILE_COUNT', 'TILES', 'GLYPH')))
+    if proj.fonts:
+        add('the first font', *('ART_FONT_' + k for k in ('W', 'H', 'GLYPH_COUNT', 'TILE_COUNT', 'TILES', 'GLYPH')))
+    for t in proj.tilesets:
+        P = 'ART_TILES_' + cid(t['name'])
+        add('tile set ' + t['name'], P, P + '_COUNT')
+    for s in proj.sprites:
+        n = 'ART_SPRITE_' + cid(s['name'])
+        add('sprite ' + s['name'], n, proper(n) + 'Frames',
+            *(proper(n) + 'Parts%d' % i for i, fr in enumerate(s['frames']) if fr))
+    for m in proj.metatiles:
+        n = 'ART_MT_' + cid(m['name'])
+        add('metatile ' + m['name'], 'ART_MTID_' + cid(m['name']), n, proper(n) + 'Cells')
+    for p in proj.scenes:
+        n = 'ART_SCENE_' + cid(p['id'])
+        add('scene ' + p['id'], n, proper(n) + 'Tiles', proper(n) + 'Map')
+    return out
+
+
 def check(proj):
-    """Everything that would make the export wrong or not compile, as a list of messages."""
+    """Everything that would make the export wrong or not compile, as messages."""
     bad = []
     err = bad.append
 
@@ -884,28 +910,31 @@ def check(proj):
             err('%s: attr %s: a DMG cell is the tile alone, with no palette, flip or priority' % (where, hx(attr)))
 
     def names_ok(where, names):
-        seen = set()
+        seen = {}
         for n in names:
             if not isinstance(n, str) or not NAME_RE.match(n):
                 err('%s: name %r must be letters, digits and _ and start with a letter' % (where, n))
-            elif cid(n) in seen:
-                err('%s: two names come out as %s in C' % (where, cid(n)))
-            seen.add(cid(n))
+            elif name_key(n) in seen:
+                err('%s: %s and %s are the same name once underscores and case are dropped'
+                    % (where, seen[name_key(n)], n))
+            else:
+                seen[name_key(n)] = n
 
     def colors_ok(where, what, cols):
         if not (isinstance(cols, list) and len(cols) == 4 and
                 all(isinstance(c, str) and re.match(r'^#[0-9a-fA-F]{6}$', c) for c in cols)):
             err('%s: %s needs 4 colors written #rrggbb' % (where, what))
 
-    names_ok('palettes', [p['name'] for p in proj.palettes])
-    for p in proj.palettes:
+    # only what the export writes: a DMG project's schemes, a color project's palettes
+    names_ok('palettes', [] if proj.dmg else [p['name'] for p in proj.palettes])
+    for p in [] if proj.dmg else proj.palettes:
         colors_ok('palette %s' % p['name'], 'colors', p.get('colors'))
-    names_ok('schemes', [x['name'] for x in proj.schemes])
-    for x in proj.schemes:
+    names_ok('schemes', [x['name'] for x in proj.schemes] if proj.dmg else [])
+    for x in proj.schemes if proj.dmg else []:
         w = 'scheme %s' % x['name']
         sym = scheme_symbol(x['name'])
-        if sym in TAKEN_SCHEME_SYMBOLS:
-            err('%s: the export already uses %s; pick another name' % (w, sym))
+        if name_key(sym) in TAKEN_SCHEME_KEYS:
+            err('%s: the export already uses %s, or that without underscores; pick another name' % (w, sym))
         for r in RAMPS:
             colors_ok(w, r, x.get(r))
     if not proj.fonts:
@@ -920,7 +949,7 @@ def check(proj):
         if chars_problem(chars):
             err('%s: %s' % (F, chars_problem(chars)))
             continue
-        if not (isinstance(f.get('fallback'), str) and len(f['fallback']) == 1 and f['fallback'] in chars):
+        if not fallback_ok(f.get('fallback'), chars):
             err('%s: the fallback must be one of its characters' % F)
         n = len(chars) * size[0] * size[1]
         if len(f['tiles']) != n:
@@ -985,6 +1014,13 @@ def check(proj):
         for y, row in enumerate(p['map']):
             for c in row:
                 ref_ok('%s row %d' % (w, y), c[0], c[1], len(p['tiles']))
+    if not bad:     # once every thing is sound: names that come out the same in C
+        first = {}
+        for n, owner in c_names(proj):
+            if n in first:
+                err('%s and %s both make %s in C; rename one' % (first[n], owner, n))
+            else:
+                first[n] = owner
     return bad
 
 
@@ -1044,8 +1080,7 @@ typedef struct art_Scene {
 } art_Scene;
 '''
 
-# The export's files, in the export folder, and what each holds. A DMG project writes schemes.c where a color
-# one writes palettes.c.
+# The export's files and what each holds; a DMG project writes schemes.c, a color one palettes.c.
 EXPORT_FILES = (('palettes.c', 'the palettes.'), ('schemes.c', 'the DMG color schemes: the colors a shade stands for.'),
                 ('fonts.c', 'the fonts: glyph tiles, and a table from character to glyph.'),
                 ('tiles.c', 'the tile sets.'), ('sprites.c', 'the sprites.'), ('metatiles.c', 'the metatiles.'),
@@ -1061,8 +1096,7 @@ def c_comment(s):
 
 
 def proper(symbol):
-    """The C name of something that is not exported constant data, from its UPPER_SNAKE_CASE symbol:
-    the module prefix stays lowercase, the rest is ProperCase. ART_SCENE_OLD_MILL -> art_SceneOldMill."""
+    """ProperCase C name from an UPPER_SNAKE_CASE symbol: ART_SCENE_OLD_MILL -> art_SceneOldMill."""
     head, *words = symbol.split('_')
     return head.lower() + '_' + ''.join(w.capitalize() for w in words)
 
@@ -1070,16 +1104,16 @@ def proper(symbol):
 def export_files(proj, src='assets'):
     """The C export: ({path in the export folder: text}, the text of art.h)."""
     H = [ART_H_TOP % (GENERATED, src, src)]
-    parts = {}      # file -> what goes in it, one chunk for each thing
+    parts = {}      # file -> chunks, one a thing
 
     def source(what, rel):
-        """The comment that opens a thing's chunk: what it is, and the source file it came from."""
+        """The comment opening a thing's chunk: what it is and its source file."""
         return '/* %s (%s/%s) */\n' % (c_comment(what), src, rel)
 
     def put(name, chunk):
         parts.setdefault(name, []).append(chunk)
 
-    if proj.dmg:        # a DMG game writes shade selectors, and the console turns those into colors
+    if proj.dmg:        # schemes, not palettes
         H += ['/* ---- DMG schemes ---- */',
               'typedef struct art_Scheme {',
               '    const char *Name;',
@@ -1207,7 +1241,7 @@ def export_files(proj, src='assets'):
     files = {}
     for name, what in EXPORT_FILES:
         if name == ('palettes.c' if proj.dmg else 'schemes.c'):
-            continue        # a DMG project has schemes and no palettes, a color project the other way round
+            continue        # only one of palettes.c and schemes.c
         chunks = parts.get(name) or ['/* none yet */\n']
         files[name] = ('/* %s - %s\n * %s from %s/. Do not edit: change it and export again. */\n'
                        '#include "art.h"\n\n' % (name, what, GENERATED, src)) + '\n'.join(chunks)
@@ -1216,14 +1250,14 @@ def export_files(proj, src='assets'):
 
 
 def generated(f):
-    """Whether the file f was written by an export (this tool's, or an earlier version's)."""
+    """Whether f was written by an export of this tool or an earlier one."""
     top = f.read_text(encoding='utf-8', errors='replace')[:400]
     return any(m in top for m in (GENERATED,) + OLD_GENERATED)
 
 
 def export(proj, out=None, inc=None):
-    """Checks the project, then writes the C files to out and art.h to inc (defaults: the project's
-    folders). Returns (problems, files written, stale files removed); with problems nothing is written."""
+    """Checks, then writes the C to out and art.h to inc (defaults: the project's folders).
+    Returns (problems, written, removed); nothing is written when there are problems."""
     bad = check(proj)
     if bad:
         return bad, [], []
@@ -1234,8 +1268,7 @@ def export(proj, out=None, inc=None):
     if write_text(inc / 'art.h', header):
         written.append(rel_path(inc / 'art.h', out))
     removed, keep = [], (inc / 'art.h').resolve()
-    # a file an earlier export wrote and this one does not (palettes.c in a project that turned DMG, or the
-    # other way round) is removed
+    # remove what an earlier export wrote and this one does not
     for f in sorted(out.glob('*.[ch]')) if out.is_dir() else []:
         if f.name not in files and f.resolve() != keep and generated(f):
             f.unlink()
@@ -1294,8 +1327,7 @@ Sprites
 
 # ================================================================ drawing
 def pal_cols(proj, name, which=0):
-    """The colors a preview shows art in: ramp 0 for the background, 1 and 2 for the sprite palettes
-    (the same ramp three times, unless the preview names a scheme of the project's own)."""
+    """The shown colors of a ramp of a preview (0 the background, 1 and 2 sprite palettes 0 and 1)."""
     return [shown(h) for h in proj.ramp(name, which)]
 
 
@@ -1305,10 +1337,8 @@ def spr_cols(base, k):
 
 
 def sprite_palettes(proj, name):
-    """The colors a sprite part shows, by its palette number. A DMG game has two, OBP0 and OBP1, each
-    with a ramp of its own and both starting at shades 1, 2, 3 - what they hold after that is the game's to
-    set while it runs, so the editor shows the ramp as it starts. A color game has the four subsets of one
-    palette, each dropping the shade it is numbered for."""
+    """The colors of each sprite palette number: OBP0 and OBP1 in a DMG project, else the four
+    subsets of the palette."""
     if proj.dmg:
         return [spr_cols(pal_cols(proj, name, 1 + k), 0) for k in range(2)]
     base = pal_cols(proj, name)
@@ -1321,17 +1351,14 @@ def contrast(c):
 
 
 def bg_slots(doc):
-    """What each of the 8 background palette slots of a scene or tile set shows, as stored: a palette or
-    scheme name, or '' for the document's preview. Always 8 entries, whatever the file holds."""
+    """The 8 background slot names of a scene or tile set; '' is the preview."""
     given = doc.get('bg_palettes')
     given = given if isinstance(given, list) else []
     return [given[k] if k < len(given) and isinstance(given[k], str) else '' for k in range(BG_SLOTS)]
 
 
 def bg_ramps(proj, doc):
-    """The 4 colors for each of the 8 background palette numbers, as the editor shows a cell: slot n is
-    the palette doc['bg_palettes'][n] names, or the preview when it names none. The game binds what each
-    slot really holds with rc_BgPalette(), so this is the author's note of it. A DMG cell has no palette."""
+    """The 4 colors of each of the 8 background palette numbers; one ramp for all in a DMG project."""
     prev = doc.get('preview', '')
     if proj.dmg:
         return [pal_cols(proj, prev)] * BG_SLOTS
@@ -1339,8 +1366,7 @@ def bg_ramps(proj, doc):
 
 
 def cell_cols(cols, attr):
-    """The ramp a cell with this attr is shown in. cols is one ramp (4 colors, which every cell shares) or
-    the 8 background ramps from bg_ramps(), of which the cell's palette bits pick one."""
+    """The ramp for a cell's attr: cols is one ramp, or the 8 from bg_ramps()."""
     return cols[attr & 7] if cols and isinstance(cols[0], list) else cols
 
 
@@ -1354,7 +1380,7 @@ def tile_px(tile, attr, cols):
 
 
 def cell_px(c, tiles, cols):
-    if c[0] == -1:     # no cell: the edge of a gallery sheet
+    if c[0] == -1:     # an empty place in a gallery sheet
         return [EMPTY] * 64
     return tile_px(tiles[c[0]], c[1], cell_cols(cols, c[1])) if 0 <= c[0] < len(tiles) else [MISSING] * 64
 
@@ -1401,7 +1427,7 @@ def render_sprite(frame, tiles, pals, x0, y0, w, h):
 
 
 def line(a, b):
-    """The points from a to b, for strokes that move faster than the mouse reports."""
+    """The points from a to b, to join a fast stroke."""
     (x0, y0), (x1, y1) = a, b
     dx, dy = abs(x1 - x0), -abs(y1 - y0)
     sx, sy = (1 if x1 > x0 else -1), (1 if y1 > y0 else -1)
@@ -1420,7 +1446,7 @@ def line(a, b):
 
 
 class ZImage:
-    """A PhotoImage of w x h art pixels shown z times bigger, which can be updated a block at a time."""
+    """A PhotoImage of w x h pixels zoomed z times, updated a block at a time."""
 
     def __init__(self, w, h, z, px):
         self.w, self.h, self.z = w, h, z
@@ -1454,8 +1480,7 @@ def spin(master, var, lo, hi, on_change, width=4):
 
 
 def scrolled(master, bg=EMPTY):
-    """A frame holding a canvas that scrolls up and down, and the canvas. The canvas is marked
-    scrolls, which is what the arrow keys scroll when the open editor does not use them itself."""
+    """A frame and its vertically scrolling canvas, marked as what the arrow keys scroll."""
     f = ttk.Frame(master)
     cv = tk.Canvas(f, highlightthickness=0, bg=bg)
     cv.scrolls = True
@@ -1504,8 +1529,7 @@ class Field(ttk.Entry):
 
 # ================================================================ undo
 class History:
-    """Undo by snapshots. Before a change, checkpoint() copies the documents it touches (a font, a tile
-    set, a sprite, a metatile, a scene, the palettes, or a list of them); undo puts the copies back in place."""
+    """Undo by snapshots: checkpoint() copies what a change touches; undo puts the copies back."""
     LIMIT = 400
 
     def __init__(self, app):
@@ -1666,7 +1690,7 @@ class PixelEditor(ttk.Frame):
         self.owner, self.kind, self.index, self.cols = owner, kind, index, cols
         self.redraw()
 
-    # ---- what is painted: a tile here; GlyphPixels paints a font's glyph
+    # ---- what is painted: a tile; GlyphPixels overrides these for a glyph
     def size(self):
         return 8, 8
 
@@ -1770,7 +1794,7 @@ class PixelEditor(ttk.Frame):
             self.app.status('Copied %dx%d pixels' % self.size())
 
     def paste(self):
-        """Pastes the copied pixels over the top-left corner: a tile into a bigger glyph, a glyph into a tile."""
+        """Pastes the copied pixels over the top-left corner."""
         if self.app.clip is not None:
             cw, ch, cp = self.app.clip
             self.transform(lambda p: grid_paste(p, *self.size(), cp, cw, ch))
@@ -1963,8 +1987,7 @@ class Editor(ttk.Frame):
         return False
 
     def delete_selected(self):
-        """Delete on the tree, when it highlights a group rather than one thing: the editor removes
-        what it has selected. Returns whether it did."""
+        """Delete on a tree group: removes the editor's selection. Returns whether it did."""
         return False
 
     def scroller(self):
@@ -1989,12 +2012,9 @@ class Editor(ttk.Frame):
 
 
 class ItemOps:
-    """New / duplicate / delete / move / rename for a list of named things (fonts, tile sets, sprites,
-    metatiles, scenes). valid(name) returns why a name cannot be used, or None; keep is how many
-    items must be left; in_use(item) returns why it cannot be deleted, or None; refs(item) lists the
-    documents that name it, which a rename updates through renamed(item, old name). ids says the list's
-    order is the things' IDs: New and Duplicate then add at the end, so no existing ID changes, and Delete
-    says that the ones after it will."""
+    """New / duplicate / delete / move / rename for a list of named things. valid(name) and in_use(item)
+    return why not, or None; refs(item) lists what a rename updates through renamed(item, old).
+    ids: the order is the IDs, so New and Duplicate add at the end."""
 
     def __init__(self, app, items, docs, key, loc_of, back, make, what, valid=None, keep=0,
                  in_use=None, refs=None, renamed=None, ids=False):
@@ -2019,7 +2039,7 @@ class ItemOps:
     def new(self, at=None):
         at = len(self.items) if at is None else at
         self.app.hist.checkpoint(*self.docs)
-        self.items.insert(at, self.make(self.unique('new_' + self.what)))
+        self.items.insert(at, self.make(self.unique('new_' + self.what.replace(' ', '_'))))
         self.app.goto(self.loc_of(at))
 
     def dup(self, i):
@@ -2056,8 +2076,8 @@ class ItemOps:
         v = v.strip()
         if not NAME_RE.match(v):
             return 'A name is letters, digits and _, and starts with a letter.'
-        if any(cid(x[self.key]) == cid(v) for j, x in enumerate(self.items) if j != i):
-            return 'Another %s already has that name (or one that is the same in C).' % self.what
+        if any(name_key(x[self.key]) == name_key(v) for j, x in enumerate(self.items) if j != i):
+            return 'Another %s already has that name, or the same without underscores and case.' % self.what
         if self.valid(v):
             return self.valid(v)
         item = self.items[i]
@@ -2071,8 +2091,7 @@ class ItemOps:
 
 
 def first_palette(proj):
-    """What a new thing is shown in: in a DMG project the scheme a DMG game boots in, otherwise the
-    project's first palette."""
+    """The preview of a new thing: DMG_BOOT in a DMG project, else the first palette."""
     if proj.dmg:
         return DMG_BOOT
     return proj.palettes[0]['name'] if proj.palettes else ''
@@ -2102,8 +2121,7 @@ def tileset_ops(app):
 
 
 def current_tileset(app):
-    """The tile set a new sprite or metatile uses: the open one's (or the open tile set), else the first;
-    made if there is none."""
+    """The tile set a new sprite or metatile uses: the open one's, else the first, else a new one."""
     proj, p = app.proj, (app.loc or '').split('/')
     name = None
     if len(p) == 2 and p[1].isdigit():
@@ -2172,16 +2190,15 @@ def font_ops(app):
     return ItemOps(app, proj.fonts, [proj.fonts], 'name', lambda j: 'font/%d' % j, 'fonts', make, 'font', keep=1)
 
 
-# The ops for a tree node that stands for one thing ("font/3"), by the part before the number: what
-# Delete on the tree deletes. The Palettes group holds no nodes, so a palette goes through its editor.
+# The ops for a tree node such as "font/3", by its prefix: what Delete on the tree deletes.
 TREE_OPS = {'font': font_ops, 'tiles': tileset_ops, 'sprite': sprite_ops, 'mt': metatile_ops, 'scene': scene_ops}
 
 
 # ---------------------------------------------------------------- palettes
 def unique_palette_name(proj, base):
-    taken = {cid(p['name']) for p in proj.palettes}
+    taken = {name_key(p['name']) for p in proj.palettes}
     name, k = base, 2
-    while cid(name) in taken:
+    while name_key(name) in taken:
         name, k = '%s%d' % (base, k), k + 1
     return name
 
@@ -2266,13 +2283,12 @@ class PaletteEditor(Editor):
         return self.app.proj.palettes[self.i]
 
     def list_click(self, e):
-        """A click in the list picks that palette, and takes the focus off the name and color
-        fields so that the arrow keys and Delete go to the list."""
+        """Selects the clicked palette and takes the focus, so the keys go to the list."""
         self.lcv.focus_set()
         self.select(int(self.lcv.canvasy(e.y)) // self.rh)
 
     def on_key(self, e):
-        """Up / Down walk the list, Home / End jump to its ends, Delete removes the palette."""
+        """Up / Down, Home / End and Delete on the list."""
         if e.keysym in ('Up', 'Down'):
             self.select(self.i + (-1 if e.keysym == 'Up' else 1))
         elif e.keysym == 'Home':
@@ -2390,8 +2406,8 @@ class PaletteEditor(Editor):
         v, proj = v.strip(), self.app.proj
         if not NAME_RE.match(v):
             return 'A name is letters, digits and _, and starts with a letter.'
-        if any(cid(p['name']) == cid(v) for k, p in enumerate(proj.palettes) if k != self.i):
-            return 'Another palette already has that name (or one that is the same in C).'
+        if any(name_key(p['name']) == name_key(v) for k, p in enumerate(proj.palettes) if k != self.i):
+            return 'Another palette already has that name, or the same without underscores and case.'
         old = self.pal()['name']
         self.app.hist.checkpoint(proj.palettes, *proj.fonts, *proj.tilesets, *proj.scenes)
         rename_previews(proj, old, v)
@@ -2416,9 +2432,11 @@ class PaletteEditor(Editor):
         if len(pals) < 2:
             messagebox.showinfo('Delete palette', 'The last palette cannot be deleted.')
             return
+        proj, old, new = self.app.proj, self.pal()['name'], pals[0 if self.i else 1]['name']
         if messagebox.askyesno('Delete palette', 'Delete palette %s? Art shown in it will be shown in %s.'
-                               % (self.pal()['name'], pals[0 if self.i else 1]['name'])):
-            self.app.hist.checkpoint(pals)
+                               % (old, new)):
+            self.app.hist.checkpoint(pals, *proj.fonts, *proj.tilesets, *proj.scenes)
+            rename_previews(proj, old, new)
             del pals[self.i]
             self.app.rebuild_tree()
             self.select(min(self.i, len(pals) - 1))
@@ -2433,23 +2451,21 @@ class PaletteEditor(Editor):
 
 # ---------------------------------------------------------------- schemes
 def unique_scheme_name(proj, base):
-    taken = {scheme_symbol(x['name']) for x in proj.schemes} | TAKEN_SCHEME_SYMBOLS
+    taken = {name_key(scheme_symbol(x['name'])) for x in proj.schemes} | TAKEN_SCHEME_KEYS
     name, k = base, 2
-    while scheme_symbol(name) in taken:
+    while name_key(scheme_symbol(name)) in taken:
         name, k = '%s%d' % (base, k), k + 1
     return name
 
 
 def new_scheme(proj):
-    """A new scheme starts as the screen a DMG game boots on, for the project to take somewhere else."""
+    """A new scheme, starting as DMG_BOOT."""
     r = list(SCHEMES[DMG_BOOT])
     return {'name': unique_scheme_name(proj, 'scheme'), 'bg': list(r), 'obp0': list(r), 'obp1': list(r)}
 
 
 class SchemeEditor(Editor):
-    """The schemes a DMG game can be shown in: the three the editor holds, then the project's own. A
-    scheme is three ramps of four colors - the background's, OBP0's and OBP1's - and the console pushes
-    one of them with bios__DmgBgColors() and bios__DmgSpriteColors()."""
+    """The locked schemes, then the project's own: three ramps of four colors each."""
 
     def __init__(self, master, app, loc):
         super().__init__(master, app, loc)
@@ -2546,8 +2562,7 @@ class SchemeEditor(Editor):
         return (self.i if k is None else k) < self.n_locked
 
     def cur(self):
-        """The scheme shown. For one of the project's this is the project's own dict, so editing it
-        edits the project; a locked one is a copy and nothing writes to it."""
+        """The scheme shown: the project's own dict, or a copy of a locked one."""
         return self.rows()[self.i]
 
     def list_click(self, e):
@@ -2627,9 +2642,8 @@ class SchemeEditor(Editor):
         np = sum(1 for p in proj.scenes if p.get('preview') == name)
         if np:
             users.append('%d scene%s' % (np, '' if np == 1 else 's'))
-        self.uses.config(text=('The editor shows %s in this scheme.' % ', '.join(users) if users else
-                               'Nothing is shown in this scheme in the editor.') +
-                         ('' if proj.dmg else ' This is a color project, so it exports no schemes.'))
+        self.uses.config(text='The editor shows %s in this scheme.' % ', '.join(users) if users else
+                         'Nothing is shown in this scheme in the editor.')
 
     def draw_preview(self):
         ids = [p['id'] for p in self.app.proj.scenes]
@@ -2684,10 +2698,10 @@ class SchemeEditor(Editor):
         v, proj = v.strip(), self.app.proj
         if not NAME_RE.match(v):
             return 'A name is letters, digits and _, and starts with a letter.'
-        if scheme_symbol(v) in TAKEN_SCHEME_SYMBOLS:
-            return 'The export already uses %s. Pick another name.' % scheme_symbol(v)
-        if any(cid(x['name']) == cid(v) for k, x in enumerate(proj.schemes) if k != self.i - self.n_locked):
-            return 'Another scheme already has that name (or one that is the same in C).'
+        if name_key(scheme_symbol(v)) in TAKEN_SCHEME_KEYS:
+            return 'The export already uses %s, or that without underscores. Pick another name.' % scheme_symbol(v)
+        if any(name_key(x['name']) == name_key(v) for k, x in enumerate(proj.schemes) if k != self.i - self.n_locked):
+            return 'Another scheme already has that name, or the same without underscores and case.'
         old = self.cur()['name']
         self.app.hist.checkpoint(proj.schemes, *proj.fonts, *proj.tilesets, *proj.scenes)
         rename_previews(proj, old, v)
@@ -2719,16 +2733,17 @@ class SchemeEditor(Editor):
                                                  'be deleted.' % self.cur()['name'])
             return
         proj, k = self.app.proj, self.i - self.n_locked
+        old = proj.schemes[k]['name']
         if messagebox.askyesno('Delete scheme', 'Delete scheme %s? Art shown in it will be shown in %s.'
-                               % (proj.schemes[k]['name'], DMG_BOOT)):
-            self.app.hist.checkpoint(proj.schemes)
+                               % (old, DMG_BOOT)):
+            self.app.hist.checkpoint(proj.schemes, *proj.fonts, *proj.tilesets, *proj.scenes)
+            rename_previews(proj, old, DMG_BOOT)
             del proj.schemes[k]
             self.app.rebuild_tree()
             self.select(min(self.i, self.count() - 1))
 
     def move(self, d):
-        """Moves one of the project's schemes, which changes what ART_DMG_<NAME> numbers are. The locked
-        three stay in front, so their numbers never move."""
+        """Moves one of the project's schemes; the locked three stay in front."""
         if self.is_locked():
             return
         proj = self.app.proj
@@ -2784,10 +2799,10 @@ class TileSetEditor(Editor):
         if not self.sprite.get():
             return pal_cols(proj, name)
         pals = sprite_palettes(proj, name)
-        return pals[get_int(self.subpal, 0, 3, 0) % len(pals)]
+        return pals[get_int(self.subpal, 0, pal_hi(self.app.proj, 3), 0) % len(pals)]
 
     def subpal_changed(self):
-        self.st['subpal'] = get_int(self.subpal, 0, 3, 0)
+        self.st['subpal'] = get_int(self.subpal, 0, pal_hi(self.app.proj, 3), 0)
         self.st['sprite'] = self.sprite.get()
         self.panel.recolor()
 
@@ -2821,7 +2836,7 @@ def glyph_block(f, g, cols):
 
 
 def render_text(f, text, cols):
-    """text drawn in font f the way the game would look glyphs up: (w, h, pixels)."""
+    """text in font f as the game draws it: (w, h, pixels)."""
     lines = text.split('\n')
     gw, gh = f['size'][0] * 8, f['size'][1] * 8
     W, H = max(1, max(len(s) for s in lines)) * gw, len(lines) * gh
@@ -2940,7 +2955,7 @@ class FontEditor(Editor):
         ttk.Label(s, text='Fallback').pack(side='left', padx=(z(16), 2))
         self.fallback = Field(s, fallback_text(f['fallback']), self.set_fallback, width=5)
         self.fallback.pack(side='left')
-        # one character only, so typing replaces what is there instead of adding to it
+        # select it all, so typing replaces the one character
         self.fallback.bind('<FocusIn>', lambda e: self.fallback.after_idle(self.fallback.select_range, 0, 'end'))
         ttk.Button(s, text='Use glyph', width=9, command=self.fallback_from_glyph).pack(side='left', padx=(z(4), 0))
         self.pal = ttk.Combobox(s, state='readonly', width=14, values=app.proj.palette_names())
@@ -3082,7 +3097,7 @@ class FontEditor(Editor):
         return None
 
     def fallback_from_glyph(self):
-        """The selected glyph becomes the fallback, so a character you cannot type needs no \\xNN."""
+        """Makes the selected glyph the fallback."""
         g = self.sheet.sel
         if not 0 <= g < len(self.font['chars']):
             self.app.status('Select a glyph in the sheet first')
@@ -3262,14 +3277,14 @@ class CellEditor(Editor):
         attrs[-1].pack(side='left')
         attrs.append(ttk.Checkbutton(brush, text='Priority', variable=self.bpri, command=self.draw_brush))
         attrs[-1].pack(side='left', padx=z(8))
-        if app.proj.dmg:        # a DMG cell holds the tile index and nothing else
+        if app.proj.dmg:        # a DMG cell holds only the tile
             for wdg in attrs:
                 wdg.state(['disabled'])
             pal.config(foreground=DIM)
             ttk.Label(brush, text='a DMG cell is the tile alone', foreground=DIM).pack(side='left', padx=z(8))
         ttk.Button(brush, text='Give the cell its own tile', command=self.own_tile).pack(side='left', padx=z(8))
         self.slot_boxes = []
-        if not app.proj.dmg:    # what each background palette number is shown as (the game binds the real ones)
+        if not app.proj.dmg:    # what each background palette number shows
             sf = ttk.Frame(self.left)
             sf.pack(fill='x', pady=(0, z(8)))
             self.heading(sf, 'Palettes shown as').grid(row=0, column=0, rowspan=2, sticky='w')
@@ -3294,7 +3309,7 @@ class CellEditor(Editor):
         return self.owner[self.kind]
 
     def docs(self):
-        """What an edit here may change, for undo: the tiles' owner and the document holding the cells."""
+        """What an edit may change, for undo: the tiles' owner and the cells' document."""
         return [self.owner] + ([self.cells_doc] if self.cells_doc is not self.owner else [])
 
     def colors(self):
@@ -3316,7 +3331,7 @@ class CellEditor(Editor):
         if any(names):
             self.doc['bg_palettes'] = names
         else:
-            self.doc.pop('bg_palettes', None)    # all following the preview: the file is as it was
+            self.doc.pop('bg_palettes', None)    # all slots follow the preview
         self.recolor()
 
     def zoom(self):
@@ -3401,7 +3416,7 @@ class CellEditor(Editor):
     def on_key(self, e):
         k = e.keysym.lower()
         if k in ('x', 'y'):
-            if self.app.proj.dmg:       # no flip to turn on
+            if self.app.proj.dmg:       # no flips in a DMG cell
                 return True
             var = self.bfx if k == 'x' else self.bfy
             var.set(not var.get())
@@ -3452,7 +3467,7 @@ class MetatileEditor(CellEditor):
         super().__init__(master, app, loc, self.ts, 'tiles', self.ts, zoom=12, cells_doc=self.m)
         z, h = app.z, self.header
         ops = metatile_ops(app)
-        self.heading(h, 'Metatile ID %d' % i).pack(side='left')   # ART_MTID_<NAME>: its place in the list
+        self.heading(h, 'Metatile ID %d' % i).pack(side='left')   # ART_MTID_<NAME>
         Field(h, self.m['name'], lambda v: ops.rename(i, v), width=20).pack(side='left', padx=z(8))
         tile_set_chooser(h, app, self.m, loc).pack(side='left', padx=(0, z(8)))
         ttk.Label(h, text='speed').pack(side='left')
@@ -3656,7 +3671,7 @@ class SpriteEditor(Editor):
         return sprite_palettes(self.app.proj, self.ts.get('preview', ''))
 
     def tile_colors(self):
-        return self.pals()[get_int(self.subpal, 0, 3, 0) % len(self.pals())]
+        return self.pals()[get_int(self.subpal, 0, pal_hi(self.app.proj, 3), 0) % len(self.pals())]
 
     def set_label(self, v):
         self.app.hist.checkpoint(self.s)
@@ -3707,7 +3722,7 @@ class SpriteEditor(Editor):
             self.pfy.set(bool(a & FLIP_Y))
             self.pbh.set(bool(a & PRIORITY))
             self.ppal.set(str(a & pal_hi(self.app.proj, 7)))
-            if (a & pal_hi(self.app.proj, 3)) != get_int(self.subpal, 0, 3, 0):
+            if (a & pal_hi(self.app.proj, 3)) != get_int(self.subpal, 0, pal_hi(self.app.proj, 3), 0):
                 self.subpal.set(str(a & pal_hi(self.app.proj, 3)))
                 self.subpal_changed()
             self.panel.select(fr[self.part][2])
@@ -3849,7 +3864,7 @@ class SpriteEditor(Editor):
             self.app.hist.checkpoint(self.s, merge=('attr', self.loc, self.fi, self.part))
             p[3] = a
             self.update_part_row()
-            if (a & pal_hi(self.app.proj, 3)) != get_int(self.subpal, 0, 3, 0):
+            if (a & pal_hi(self.app.proj, 3)) != get_int(self.subpal, 0, pal_hi(self.app.proj, 3), 0):
                 self.subpal.set(str(a & pal_hi(self.app.proj, 3)))
                 self.subpal_changed()
             self.redraw()
@@ -3865,7 +3880,7 @@ class SpriteEditor(Editor):
         else:
             x, y = self.s['box'][2], self.s['box'][3]
         self.app.hist.checkpoint(self.s)
-        fr.insert(0, [x, y, t, get_int(self.subpal, 0, 3, 0)])
+        fr.insert(0, [x, y, t, get_int(self.subpal, 0, pal_hi(self.app.proj, 3), 0)])
         self.parts_changed(0)
 
     def part_use(self):
@@ -3946,7 +3961,7 @@ class SpriteEditor(Editor):
 
     # ---- tile panel host
     def subpal_changed(self):
-        self.st['subpal'] = get_int(self.subpal, 0, 3, 0)
+        self.st['subpal'] = get_int(self.subpal, 0, pal_hi(self.app.proj, 3), 0)
         self.panel.recolor()
 
     def tile_selected(self, i):
@@ -4126,8 +4141,7 @@ def make_editor(master, app, loc):
 
 # ================================================================ the project's folder
 def open_project(folder):
-    """The art project in folder: (Project, False), or (Project, True) when there was none and a blank one
-    was made, the folder too if it did not exist."""
+    """(Project, made): the art project in folder, made blank (folder too) when missing."""
     folder = Path(folder)
     if (folder / 'art.json').exists():
         return Project(folder), False
@@ -4137,7 +4151,7 @@ def open_project(folder):
 
 
 class FolderDialog:
-    """Asks for the art project's folder, typed or picked with Browse. wait() returns it (a Path) or None."""
+    """Asks for an art folder. wait() returns it (a Path) or None."""
 
     def __init__(self, root, initial, title='Art folder'):
         self.result = None
@@ -4167,7 +4181,7 @@ class FolderDialog:
         self.describe()
         self.entry.focus_set()
         self.entry.icursor('end')
-        w.lift()     # in front, even of the terminal it was started from
+        w.lift()     # in front of the terminal
         w.attributes('-topmost', True)
         w.after(300, lambda: w.winfo_exists() and w.attributes('-topmost', False))
         self.entry.focus_force()
@@ -4255,7 +4269,7 @@ class App:
         root.protocol('WM_DELETE_WINDOW', self.quit)
         self.title()
         self.rebuild_tree()
-        self.open('pal')
+        self.open(self.home())
 
     def z(self, n):
         return max(1, int(n * self.S + 0.5))
@@ -4331,9 +4345,10 @@ class App:
 
         def add(parent, iid, text):
             t.insert(parent, 'end', iid, text=text, open=iid in opened)
-        add('', 'pal', 'Palettes (%d)' % len(proj.palettes))
-        if proj.dmg or proj.schemes:    # schemes are what a DMG game is shown in; a color game has none
+        if proj.dmg:    # a DMG project has schemes, a color one palettes
             add('', 'schemes', 'Schemes (%d)' % (len(SCHEMES) + len(proj.schemes)))
+        else:
+            add('', 'pal', 'Palettes (%d)' % len(proj.palettes))
         add('', 'fonts', 'Fonts (%d)' % len(proj.fonts))
         for i, f in enumerate(proj.fonts):
             add('fonts', 'font/%d' % i, f['name'])
@@ -4359,8 +4374,12 @@ class App:
         up = {'scene': 'scenes', 'font': 'fonts', 'tiles': 'tiles', 'sprite': 'sprites', 'mt': 'mts'}
         if len(p) == 2 and p[0] in up:
             tries.append(up[p[0]])
-        tries.append('pal')
+        tries.append(self.home())
         return next(x for x in tries if self.tree.exists(x))
+
+    def home(self):
+        """The first node: Schemes in a DMG project, else Palettes."""
+        return 'schemes' if self.proj.dmg else 'pal'
 
     def tree_select(self, e=None):
         sel = self.tree.selection()
@@ -4410,8 +4429,7 @@ class App:
     SCROLL = {'Up': (-2, 'units'), 'Down': (2, 'units'), 'Prior': (-1, 'pages'), 'Next': (1, 'pages')}
 
     def scroll_key(self, e):
-        """What the arrow keys do when the open editor does not use them itself: Up / Down and
-        Page Up / Page Down scroll its list, Home / End go to the ends. Returns whether they did."""
+        """Scrolls the editor's view for the keys it does not use. Returns whether it did."""
         cv = self.editor.scroller()
         if cv is None:
             return False
@@ -4424,8 +4442,7 @@ class App:
         return True
 
     def delete_selected(self, e=None):
-        """Delete on the tree: removes the thing it highlights. On a group (Palettes, Fonts, ...) the
-        open editor removes what it has selected instead, which is how a palette goes."""
+        """Delete on the tree: deletes the thing it highlights, or on a group the editor's selection."""
         self.commit_field()
         sel = self.tree.selection()
         p = sel[0].split('/') if sel else []
@@ -4437,20 +4454,24 @@ class App:
 
     # ---- commands
     def new(self, what):
-        """New > what: makes one and opens it. A sprite or metatile uses the open tile set (or the open
-        sprite's or metatile's); a tile goes in the open tile set."""
+        """New > what: makes one and opens it."""
         self.commit_field()
         proj = self.proj
         if what == 'palette':
+            if proj.dmg:
+                messagebox.showinfo('New palette', 'A DMG game\'s colors come from schemes, so a DMG project has '
+                                                   'no palettes. Make a scheme with New > Scheme, or turn this into '
+                                                   'a color project with File > DMG project.')
+                return
             self.hist.checkpoint(proj.palettes)
             proj.palettes.append(new_palette(proj))
             self.state.setdefault('pal', {})['i'] = len(proj.palettes) - 1
             self.goto('pal')
         elif what == 'scheme':
             if not proj.dmg:
-                messagebox.showinfo('New scheme', 'A scheme is what a DMG game\'s shades look like, and only '
-                                                  'a DMG project exports them. Turn this one into a DMG project '
-                                                  'with File > DMG project first.')
+                messagebox.showinfo('New scheme', 'A scheme is what a DMG game\'s shades look like, so only a '
+                                                  'DMG project has them. Turn this one into a DMG project with '
+                                                  'File > DMG project first.')
                 return
             self.hist.checkpoint(proj.schemes)
             proj.schemes.append(new_scheme(proj))
@@ -4490,30 +4511,30 @@ class App:
         self.status(what)
 
     def show_file_menu(self):
-        """The File menu items that follow the project: where Export C writes it, and whether it is a
-        DMG project."""
+        """Updates the File menu's export label and DMG check."""
         self.file_menu.entryconfigure(self.export_item, label='Export C to %s' % self.proj.settings['export'])
         self.dmg_var.set(self.proj.dmg)
 
     def toggle_dmg(self):
-        """Makes the project a DMG project, or a color one again (kept in art.json). None of the art
-        changes: what the editor offers, what it shows and what Check for problems reports do, so the open
-        editor is built again."""
-        self.hist.checkpoint(self.proj.settings)
+        """Toggles DMG (kept in art.json) and rebuilds the open editor."""
+        self.hist.checkpoint(self.proj.settings, self.proj.palettes)
         if self.dmg_var.get():
             self.proj.settings['dmg'] = True
         else:
             self.proj.settings.pop('dmg', None)
+            if not self.proj.palettes:      # a color project needs a palette to show its art in
+                self.proj.palettes.append({'name': 'grayscale', 'colors': list(GRAYS)})
         self.changed()
         loc = self.loc
         self.rebuild_tree()
         self.open(loc)
         self.status(('A DMG project: one 256-tile slot a layer group, cells with no attributes, two sprite '
-                     'palettes. Check for problems lists what its art cannot do.' if self.proj.dmg else
-                     'A color project: everything the console can do.') + ' Save to keep it.')
+                     'palettes, schemes instead of palettes. Check for problems lists what its art cannot do.'
+                     if self.proj.dmg else 'A color project: everything the console can do, with palettes '
+                     'instead of schemes.') + ' The other kind is kept for a switch back. Save to keep it.')
 
     def set_export_dir(self, path):
-        """Makes the project export to path (kept in art.json, relative to the project)."""
+        """Sets the export folder (relative, kept in art.json)."""
         rel = rel_path(path, self.proj.root)
         if rel != self.proj.settings['export']:
             self.hist.checkpoint(self.proj.settings)
@@ -4571,7 +4592,7 @@ class App:
         self.status('Reloaded')
 
     def open_folder(self):
-        """File > Open folder: another art project, or a new one in a folder typed or picked."""
+        """File > Open folder."""
         self.commit_field()
         if self.dirty:
             r = messagebox.askyesnocancel('Open folder', 'Save the changes to %s first?' % self.assets.name)
@@ -4582,7 +4603,7 @@ class App:
             self.switch_to(folder)
 
     def import_files(self):
-        """File > Import files: things' JSON files from anywhere, added to this project."""
+        """File > Import files."""
         paths = filedialog.askopenfilenames(
             parent=self.root, title='Import palettes, fonts, tile sets, sprites, metatiles or scenes',
             filetypes=[('Art JSON', '*.json'), ('All files', '*.*')], initialdir=str(self.assets.parent))
@@ -4590,28 +4611,27 @@ class App:
             self.import_from(paths)
 
     def import_folder(self):
-        """File > Import folder: an art project, or a folder of things' JSON files, added to this project."""
+        """File > Import folder."""
         d = filedialog.askdirectory(parent=self.root, title='Import an art project, or a folder of art JSON files',
                                     initialdir=str(self.assets.parent), mustexist=True)
         if d:
             self.import_from([d])
 
     def import_from(self, sources):
-        """Adds the art in sources to the project (see plan_import and merge_import), as one undo step, and
-        says what happened: in the status bar, and in a window when anything was renamed or went wrong."""
+        """Imports sources as one undo step, and reports the result."""
         self.commit_field()
         things, problems = plan_import(sources)
-        added, reused = [], []
+        added, reused, left = [], [], []
         if things:
             proj, was = self.proj, self.dirty
             self.hist.checkpoint(*(getattr(proj, attr) for attr, _, _ in THINGS.values()))
-            added, reused, more = merge_import(proj, things)
+            added, reused, left, more = merge_import(proj, things)
             problems += more
-            if not added:       # nothing changed: no undo step for it
+            if not added:       # nothing added: drop the undo step
                 self.hist.undo.pop()
                 self.dirty = was
                 self.title()
-        for kind, d, _, _ in things:    # open the first thing added, in the order picked (what came along is after)
+        for kind, d, _, _ in things:    # open the first thing added
             i = next((j for j, x in enumerate(getattr(self.proj, THINGS[kind][0])) if x is d), None)
             if i is not None:
                 if kind == 'palette':
@@ -4621,12 +4641,12 @@ class App:
                 break
         msg = 'Imported %d thing%s%s' % (len(added), '' if len(added) == 1 else 's',
                                          ', with problems' if problems else '') if added else 'Nothing imported'
-        self.root.after_idle(lambda: self.status(msg))     # after goto, which clears the status bar
-        if problems or not added or any(n != old for _, n, old in added):
-            self.text_window('Import', '\n'.join(import_report(added, reused, problems)))
+        self.root.after_idle(lambda: self.status(msg))     # after goto, which clears the status
+        if problems or left or not added or any(n != old for _, n, old in added):
+            self.text_window('Import', '\n'.join(import_report(added, reused, left, problems)))
 
     def switch_to(self, folder):
-        """Puts the art project in folder in the window (making it, when there is none). False if it could not."""
+        """Shows the art project in folder, making it when missing. False if it could not."""
         try:
             proj, made = open_project(folder)
         except (OSError, ValueError, KeyError, TypeError) as ex:
@@ -4642,7 +4662,7 @@ class App:
         self.title()
         self.show_file_menu()
         self.rebuild_tree()
-        self.open('pal')
+        self.open(self.home())
         self.status('%s %s' % ('Made a blank art project in' if made else 'Opened', self.assets))
         return True
 
@@ -4690,16 +4710,17 @@ def run_new(assets, out=None, dmg=False):
         print('%s already has an art project (art.json); nothing was changed.' % assets, file=sys.stderr)
         return 1
     p = Project.create(assets, out, dmg)
-    print('made a blank %sart project in %s: palettes grayscale and off, font main, exporting to %s. Open it in '
-          'the editor to add to it.' % ('DMG ' if dmg else '', assets, p.export_dir()))
+    print('made a blank %sart project in %s: %s, font main, exporting to %s. Open it in the editor to add to it.'
+          % ('DMG ' if dmg else '', assets, 'the editor\'s three schemes' if dmg else 'palettes grayscale and off',
+             p.export_dir()))
     return 0
 
 
 def run_import(assets, sources):
     proj = Project(assets)
     things, problems = plan_import(sources)
-    added, reused, more = merge_import(proj, things) if things else ([], [], [])
-    print('\n'.join(import_report(added, reused, problems + more)))
+    added, reused, left, more = merge_import(proj, things) if things else ([], [], [], [])
+    print('\n'.join(import_report(added, reused, left, problems + more)))
     if added:
         proj.save()
         print('saved %s: imported %d thing%s' % (assets, len(added), '' if len(added) == 1 else 's'))
@@ -4707,8 +4728,7 @@ def run_import(assets, sources):
 
 
 def run_editor(assets=None):
-    """The editor on the art project in the folder assets (made, with a blank project, if there is none).
-    With no folder, the project's assets/."""
+    """Runs the editor on the folder assets (default DEFAULT_ART), making a blank project if needed."""
     if not hasattr(tk, 'Tk'):
         print('The editor needs Tk (tkinter), which this Python does not have.', file=sys.stderr)
         return 1
@@ -4729,7 +4749,7 @@ def run_editor(assets=None):
         root.destroy()
         return 1
     root.deiconify()
-    root.lift()     # in front of the terminal it was started from
+    root.lift()     # in front of the terminal
     root.attributes('-topmost', True)
     root.after(300, lambda: root.winfo_exists() and root.attributes('-topmost', False))
     app = App(root, assets)
@@ -4742,7 +4762,7 @@ def run_editor(assets=None):
 def main(argv):
     args = argv[1:]
     cmd = args.pop(0) if args and args[0] in ('export', 'check', 'new', 'import') else 'edit'
-    dmg = cmd == 'new' and '--dmg' in args      # the one option, so it goes before the arguments are counted
+    dmg = cmd == 'new' and '--dmg' in args      # counted out before the arguments
     if dmg:
         args.remove('--dmg')
     if (len(args) < 2 if cmd == 'import' else len(args) > (2 if cmd in ('export', 'new') else 1)) or \
