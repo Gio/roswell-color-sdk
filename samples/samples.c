@@ -1,8 +1,8 @@
 /* samples.c - audio samples that run on the Unit, one function each.
  *
- * Up/Down: sample. Left/Right: section. Z: play. X: stop.
+ * Up/Down: next/previous sample. Left/Right: section. Z: play. X: stop.
  * A sample's function is called once a frame, f counting from 0, for the number
- * of frames SAMPLES gives it. Build with samples/audio/build.sh.
+ * of frames SAMPLES gives it. Build with samples/build.sh.
  */
 
 #include <stdio.h>
@@ -575,8 +575,8 @@ static void Frame(void *User)
     int i;
     (void)User;
 
-    if (rc_Pressed(RC_BTN_DOWN)) Select(Current + 1);
-    else if (rc_Pressed(RC_BTN_UP)) Select(Current - 1);
+    if (rc_Pressed(RC_BTN_UP)) Select(Current + 1);
+    else if (rc_Pressed(RC_BTN_DOWN)) Select(Current - 1);
     else if (rc_Pressed(RC_BTN_RIGHT)) {
         for (i = Current; i < COUNT && SAMPLES[i].Section == SAMPLES[Current].Section; i++) { }
         Select(i);
