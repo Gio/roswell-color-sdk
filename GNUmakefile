@@ -29,7 +29,6 @@
 #  Calling 'make' checks first for 'lib/raylib/libraylib.web.a', and, if not
 #  found, checks for the source under vendor/raylib. If not found, it will
 #  clone the raylib git repo and proceed with building the SDK.
-#
 
 
 ##### §1 Setup #####
