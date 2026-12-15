@@ -1,155 +1,110 @@
-# game-link
+# Pod Link Cable library
 
-The link port: a serial port for a cable between two consoles, the same port as the Roswell Pod's. This is
-the link work from branch `8k100` (commit `41f7bab`, "Added link cable (local only)"), set apart from the
-SDK. It is not part of the SDK's build, and the SDK does not call it.
+**For the Roswell Pod Color Escape System**
 
-Two units may be connected by a cable at their link ports. The link port is an asynchronous serial port
-operating at 8,192 bits per second, with a buffer of 16 bytes in each direction, and it is the same port as
-that of the Roswell Pod Portable Escape System, so that either system may be connected to the other.
+ZENTEC INDUSTRIAL GROUP
 
-## Files
+---
 
-| File | What it is |
+## §1.0 Introduction
+
+This document introduces the Pod Link Cable library, hereafter called the
+Library. It is intended for the programmer who writes programs for the Roswell
+Pod Color Escape System, hereafter called the Unit, with the Roswell Color
+Software Development Kit, hereafter called the Kit, and who is to have those
+programs exchange data between Units.
+
+Units exchange data through their link ports. A cable joins two ports, and an
+adapter joins as many as four. The Library reproduces the port, the cable, and
+the adapter, under the same limits as the Unit, and a program that observes
+those limits under the Library observes them on the Unit.
+
+The Library stands apart from the Kit, and is built without it. The two are
+joined by the Library's firmware, which is compiled with the program.
+
+## §2.0 The Link Port
+
+The link port is an asynchronous serial port, and the same port as that of the
+Roswell Pod. Its principal characteristics are as follows.
+
+| Section | Characteristics |
 | --- | --- |
-| `inc/rc_link.h` | The API: the line's constants, the status bits and the five `rc_Link*` calls. In the SDK it was part of `rc_dev.h` |
-| `src/link.c` | The port: the line and its two buffers |
-| `src/link_platform.c` | The cable, in the browser. In the SDK it was part of `platform.c`, and it builds only with emcc |
-| `src/link_internal.h` | What joins the port to the SDK and to the cable. In the SDK it was part of `internal.h` |
+| **Line** | 8,192 bits per second: 819.2 bytes each second, or 13 or 14 in each frame |
+| **Buffers** | A receive buffer and a transmit buffer of 16 bytes each |
+| **Seats** | As many as 4 Units, which share the line through an adapter |
+| **Status** | Four bits: connected, receive ready, transmit ready, and overrun |
 
-`link_internal.h` includes the SDK's `internal.h`, so building these needs `sdk/src` and `sdk/inc` on the
-include path as well as `game-link/inc`.
+A byte that the program writes goes to every other Unit on the adapter, and each
+byte that the program reads says which Unit sent it.
 
-## Joining it to the SDK
+## §3.0 Contents of the Library
 
-The SDK's `core.c` drove the port with three calls:
+The Library is supplied as a single package, which is built from the Library's
+source and holds the following.
 
-| In | The call | After |
-| --- | --- | --- |
-| `rc_Reset()` | `rc__LinkReset()` | `rc__InputReset()` |
-| `rc__FrameBegin()` | `rc__LinkFrameStart()` | `rc__InputUpdate()` |
-| `rc__FrameEnd()` | `rc__LinkFrameEnd()` | `rc__ClockFrame()` |
+| Item | Description |
+| --- | --- |
+| `inc/plc/plc_dev.h` | The header of the Library, which declares every function the program may call |
+| `lib/plc/libplc.a` | The Library |
+| `inc/plc_bios.h` | The firmware's header, which also holds the Library's settings |
+| `bios/plc_bios.c` | The source of the Library's firmware |
+| `README.md` | This introduction |
+| `USAGE.md` | The reference manual |
+| `GUIDE.md` | The programming guide |
+| `LICENSE` | The terms under which the Library is supplied |
 
-With those, the frame `rc_Run()` runs became:
+## §4.0 Principles of Operation
 
-1. The 8 inputs are polled, once.
-2. If the link port is open, up to a frame's worth of the bytes that have arrived move into its receive
-   buffer.
-3. Your frame function runs.
-4. The picture is composed from the retained state.
-5. Music advances one frame and 735 stereo audio samples are mixed.
-6. The link port sends up to a frame's worth of its transmit buffer.
-7. The picture is shown.
+The programmer should observe the following before reading further.
 
-The SDK's documentation changed with it in a few places:
+**The line runs in frames.** The port receives at the start of each frame and
+sends at its end. A byte that the program writes is therefore read by the other
+Units in a later frame, and a byte that arrives to a full buffer is lost.
 
-- **No function returns an error**, with two exceptions: the save calls and `rc_LinkWrite()`. Storage can
-  really refuse, and a buffer can really be full, so they report it.
-- `rc_Reset()` also leaves the link port closed, its buffers empty.
-- The limits gain a table for the link port:
+**The program polls the port.** It reads the status once each frame, and acts on
+the bits returned.
 
-| Link port | Value | |
-|---|---|---|
-| `RC_LINK_BAUD` | 8192 | bits per second; a byte is 10 bits on the line |
-| `RC_LINK_FIFO_BYTES` | 16 | the receive buffer and the transmit buffer, each |
+**No function waits.** A request that cannot be taken is refused, and a read of
+an empty buffer returns at once.
 
-## The link port
+**The program does not begin at `rc_GameStart()`.** The Library's firmware
+defines it, prepares the port, and calls `plc_GameStart()`, which the program
+defines.
 
-The console has one link port, the Roswell Pod's: a serial port for a cable to one other console. Color
-and DMG games use it the same way, and either kind can talk to the other.
+**The program installs its frame with `plc_Run()`,** in place of `rc_Run()`.
+A frame installed by `rc_Run()` directly does not run the line.
 
-**The line.** The port is a UART at 8,192 baud (`RC_LINK_BAUD`), the processor clock divided by 128. Each
-byte goes on the line as 10 bits, a start bit, the 8 data bits and a stop bit, so the line carries 819.2
-bytes a second: 13 or 14 a frame, and exactly 8,192 every 10 seconds. Each direction has a buffer of 16
-bytes (`RC_LINK_FIFO_BYTES`), first in, first out, which holds more than a frame's worth.
+The firmware is supplied as source, and is compiled with the program, alongside
+the Kit's firmware.
 
-**Game time.** Like the system counter, the line runs one frame at a time. At the start of a frame, before
-the frame function, up to a frame's worth of the bytes that have arrived moves into the receive buffer; at
-the end of the frame, up to a frame's worth leaves the transmit buffer (steps 2 and 6 above). A byte
-written in one frame leaves at the end of that frame at the earliest, and the partner reads it in a later
-frame. Bytes arrive in the order they were sent, but the two consoles do not run their frames in step, so
-a game cannot count on a byte arriving within a set number of frames.
+## §5.0 Testing a Program
 
-**Overrun.** A byte that arrives to a full receive buffer is lost, and sets the overrun bit. A game that
-reads everything each frame never overruns. Bytes that have arrived also wait in front of the line, at most
-1,024 of them (1.25 seconds of the line). Past that, as when the game's tab was hidden while the partner
-kept sending, they are lost too, and set the overrun bit.
+A loopback plug joins the Unit's link port to itself, so that a program may be
+tested on one Unit. It is fitted by a setting of the firmware, and takes effect
+only in the Kit's diagnostic build, with `RC_DEBUG` defined.
 
-**The cable.** Opening the port the first time plugs the cable in, and it stays plugged until the page
-closes. Whether the port is open is separate: either console can close its own, and `RC_LINK_CONNECTED`
-is set only while a partner is on the cable and both ports are open. A closed port sends nothing and drops
-what arrives. With no partner, the line still runs, and the bytes sent go nowhere.
+## §6.0 Further Reading
 
-**Reset.** `rc_Reset()` closes the port and empties both buffers, so a soft reset does too. The cable stays
-plugged, and the game opens the port again when it is ready.
+[`USAGE.md`](USAGE.md) is the reference manual. It describes every function,
+limit, and setting of the Library and its firmware, the cable as the browser
+provides it, and the procedure for building the Library.
 
-**Transports.** How the cable runs is outside the console, and the page picks it by setting
-`Module.rcLinkTransport` before the program starts:
+[`GUIDE.md`](GUIDE.md) is the programming guide. It proceeds by example, from a
+first linked program through seats, messages of several bytes, the sharing of
+the line, and testing on one Unit, to the preparation of a revised firmware.
 
-| `Module.rcLinkTransport` | The cable |
-|---|---|
-| `"local"` (the default) | A `BroadcastChannel`, between pages of the same site in the same browser. The first two consoles to open their ports are paired; a third waits until one of them closes its page. |
-| `"webrtc"` | Between browsers. Not built yet: the cable stays unplugged, and the browser's console says so. |
+---
 
-The browser stops running a hidden tab, so two consoles in one browser go in two windows side by side, not
-two tabs of one window.
+## About this project
 
-`void rc_LinkOpen(void)`
-: Opens the port, plugging the cable in the first time. Does nothing if the port is open.
+The **Roswell Pod Link Cable** library is a component of the **Roswell Color Software Development Kit** and intended to expand the Kit to allow development of games with multiplayer capability of up to three additional players.
 
-`void rc_LinkClose(void)`
-: Closes the port and empties both buffers, which clears the partner's `RC_LINK_CONNECTED`. Does nothing if
-  the port is closed.
+The **Roswell Pod Escape System** and the **Roswell Pod Color Escape System** are fantasy handheld consoles.
 
-`uint8_t rc_LinkStatus(void)`
-: The port's status bits. Reading them clears `RC_LINK_OVERRUN`.
+### License
 
-| Bit | Value | Set while |
-|---|---|---|
-| `RC_LINK_CONNECTED` | 0x01 | a partner is on the cable and both ports are open |
-| `RC_LINK_RX_READY` | 0x02 | a byte waits in the receive buffer |
-| `RC_LINK_TX_READY` | 0x04 | the port is open and the transmit buffer has room |
-| `RC_LINK_OVERRUN` | 0x08 | a byte has been lost since the status was last read |
+The Pod Link Cable library is released under the [MIT License](LICENSE).
 
-`bool rc_LinkWrite(uint8_t Byte)`
-: Puts a byte in the transmit buffer. Returns false, and the byte is not sent, if the port is closed or the
-  buffer is full.
+### Acknowledgements
 
-`int rc_LinkRead(void)`
-: Takes the next byte from the receive buffer, 0..255, or returns `RC_LINK_EMPTY` (-1) if it is empty.
-
-## Linking two consoles
-
-Open the link port in `rc_GameStart()`, then trade bytes each frame. Here each console sends where its
-player is, one byte a frame, and keeps the last position it heard from the other:
-
-```c
-static int MyX, TheirX;
-
-static void Frame(void *User)
-{
-    int b;
-
-    (void)User;
-    /* ...move the player... */
-    if (rc_LinkStatus() & RC_LINK_CONNECTED) rc_LinkWrite((uint8_t)MyX);
-    while ((b = rc_LinkRead()) != RC_LINK_EMPTY) TheirX = b;
-    /* ...draw the other player at TheirX... */
-}
-
-void rc_GameStart(void)
-{
-    MyX = 80;
-    TheirX = -1;                    /* nothing heard yet */
-    rc_LinkOpen();                  /* a soft reset closes it, so open it here */
-    rc_Run(Frame, NULL);
-}
-```
-
-The two consoles do not run their frames in step, so a byte turns up a frame or more after it was sent.
-Keep the last value heard, as above, rather than waiting for the next one. The line carries 13 bytes a
-frame and the buffers hold 16, so reading everything every frame never loses a byte. A message longer than
-a byte needs a way to find its start, such as a marker value its other bytes never take.
-
-To try it, open the game in two browser windows side by side. A hidden tab stops running, so two tabs of
-one window will not do.
+Designed for the [Mall of the Future](https://malloffuture.com).
