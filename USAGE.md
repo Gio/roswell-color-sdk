@@ -159,7 +159,7 @@ here, with the game's title as its title.
 3. **Start** skips the rest of the sequence, and the hand-over takes place in that frame.
 
 **The scheme picker.** A DMG game with two or more schemes shows the four shades as blocks under the wordmark.
-While the player holds **A**, **B** and **C** together, **Down** steps to the next scheme and **Up** to the
+While the player holds **A**, **B** and **C** together, **Up** steps to the next scheme and **Down** to the
 previous one, wrapping around, and the wordmark is drawn in the scheme being picked. The hold does not end
 while the three buttons are held. **Start** still skips, keeping the scheme. With one scheme there is no
 picker, and that scheme is used. With none, a DMG game is shown on the DMG's own green screen
