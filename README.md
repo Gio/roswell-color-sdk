@@ -13,7 +13,7 @@ programmer who writes programs for the Roswell Pod Color Escape System, hereafte
 Roswell Color Software Development Kit, hereafter called the Kit, and who is to prepare the pictures and the
 music of such a program.
 
-The Unit draws its picture from tiles, palettes, maps and objects, and plays its music on four audio channels.
+The Unit draws its picture from tiles, palettes, maps and objects, and plays its music on five audio channels.
 Neither is convenient to write by hand as C data. The Editors therefore let the programmer draw the art and
 compose the audio on the programmer's own computer, under the limits of the Unit, and translate the result into
 C data which the program compiles together with the Kit's library.
@@ -117,7 +117,7 @@ By default the files are laid out as follows, in the folder that holds the proje
 | --- | --- |
 | `assets/` | The source. Art: `art.json`, and one file per thing in `palettes/`, `schemes/`, `fonts/`, `tiles/`, `sprites/`, `metatiles/` and `scenes/`. Audio: `audio.json`, and one file per thing in `waves/`, `instruments/`, `music/` and `sounds/` |
 | `data/art/` | The art, one file for each kind: `palettes.c` (or `schemes.c` in a DMG project), `fonts.c`, `tiles.c`, `sprites.c`, `metatiles.c`, `scenes.c`, and `art.c`, which holds the `ART_METATILES` and `ART_SCENES` tables |
-| `data/audio/` | The audio, one file for each kind: `waves.c`, `music.c` (the songs), `sounds.c` (the sound effects), `audio.c` (the `AUD_SONGS` and `AUD_SFXS` tables) and `audio_driver.c` (the driver, [§7.9](#79-the-export-and-audioh)) |
+| `data/audio/` | The audio, one file for each kind: `waves.c`, `music.c` (the songs), `sounds.c` (the sound effects), and `audio.c` (the `AUD_SONGS` and `AUD_SFXS` tables) |
 | `inc/` | The headers: `art.h` and `audio.h` |
 
 Each project records where its C goes in its index file, under `"export"`, and where its header goes, under
@@ -512,14 +512,15 @@ entry, a null, and its count is 0.
 
 ### §7.1 The audio project
 
-The audio project holds the music and sound effects of a program, for the Unit's four channels: CH1, a pulse
-channel with frequency sweep; CH2, a pulse channel; CH3, the wave channel; and CH4, the noise channel.
+The audio project holds the music and sound effects of a program, for the Unit's five channels: CH1 and CH2,
+pulse channels with frequency sweep; CH3, a wave channel of 32 samples; and CH4 and CH5, each of which plays
+each note either as a wave of 24 samples or as noise.
 
 | Kind | What it is |
 | --- | --- |
-| Wave | The shape the wave channel plays: 32 samples of 0 to 15, repeated at the note's pitch |
+| Wave | The shape a wave note plays: 32 samples of 0 to 15 for CH3, or 24 for CH4 and CH5, repeated at the note's pitch |
 | Instrument | A channel's settings for a note: duty or wave, volume, envelope, length, sweep, noise width |
-| Song | A grid of notes, four channels a row, that returns to its loop row at its end, or stops there if it has none |
+| Song | A grid of notes, five channels a row, that returns to its loop row at its end, or stops there if it has none |
 | Sound effect | A grid of notes that plays once |
 
 A blank audio project holds a wave `triangle`; three instruments, `lead` (pulse, 25% duty), `bass` (wave,
@@ -527,30 +528,34 @@ playing `triangle`) and `drum` (noise, fading at pace 1); and a song `song` of 6
 0. A new song has 64 rows at speed 8 and loops to row 0; a new sound effect has 30 rows at speed 1; a new wave is
 a triangle; a new instrument is a pulse instrument at 50% duty and volume 15.
 
-The Audio Editor plays what it shows as the Unit does: its preview is a copy of the Unit's four channels, sample
+The Audio Editor plays what it shows as the Unit does: its preview is a copy of the Unit's five channels, sample
 for sample ([§7.6](#76-the-preview)).
 
 ### §7.2 Waves
 
-A wave (`waves/<name>.json`) is drawn by clicking or dragging in its picture, typed as 32 hex digits, or made with
+A wave (`waves/<name>.json`) is drawn by clicking or dragging in its picture, typed as hex digits, or made with
 the buttons Sine, Triangle, Saw and Square, and changed with Invert, Reverse, Shift left, Shift right and Smooth.
-Only the wave channel plays a wave, and only through an instrument that names it. Renaming a wave renames it in
-its instruments; deleting one leaves them with no wave, which the check reports.
+Its **Length** is 32 samples, for CH3, or 24, for CH4 and CH5; changing it stretches or squeezes the wave to
+the new length, and moves the instruments that play it to the other channels (Duplicate first to keep both).
+A wave is played only through an instrument that names it. Renaming a wave renames it in its instruments;
+deleting one leaves them with no wave, which the check reports.
 
 ### §7.3 Instruments
 
 An instrument (`instruments/<name>.json`) is a pulse, wave or noise instrument. Pulse instruments play on CH1 and
-CH2, wave instruments on CH3, and noise instruments on CH4. A note names its instrument.
+CH2; wave instruments on CH3 when their wave has 32 samples, and on CH4 and CH5 when it has 24; and noise
+instruments on CH4 and CH5. A note names its instrument, so on CH4 and CH5 the instrument decides whether the
+note is a wave or noise.
 
 | Field | Types | Values | Meaning |
 | --- | --- | --- | --- |
 | `duty` | pulse | 12, 25, 50, 75 | The part of each cycle that is high, in percent: the tone |
-| `wave`, `level` | wave | a wave's name; 100, 50, 25, 0 | The wave played, and the wave channel's only volume control |
+| `wave`, `level` | wave | a wave's name; 100, 50, 25, 0 | The wave played, and a wave note's only volume control |
 | `width` | noise | 15, 7 | The noise generator's length in bits: 15 hisses, 7 buzzes |
 | `volume` | pulse, noise | 0 to 15 | Where the envelope starts |
 | `env_dir`, `env_pace` | pulse, noise | `"down"` or `"up"`; 0 to 7 | Pace *n* moves the volume one step every *n*/64 s; 0 holds it |
 | `length` | all | 0 to 64 (wave: 0 to 256) | 0 sounds until stopped; *n* stops after *n*/256 s |
-| `sweep_pace`, `sweep_dir`, `sweep_shift` | pulse | 0 to 7; `"down"` or `"up"`; 0 to 7 | Every *pace*/128 s the period moves by period >> *shift*, so the pitch falls or rises. CH1 only, and only when both pace and shift are not 0 |
+| `sweep_pace`, `sweep_dir`, `sweep_shift` | pulse | 0 to 7; `"down"` or `"up"`; 0 to 7 | Every *pace*/128 s the period moves by period >> *shift*, so the pitch falls or rises. Only when both pace and shift are not 0 |
 
 These are the Unit's `rc_Voice` fields (the Kit's reference, `USAGE.md`, §12). A pulse or noise note at volume
 0 fading down never sounds, and the Unit does not start it; an upward sweep that passes the top stops the note.
@@ -558,14 +563,41 @@ The instrument editor describes the instrument in words, and plays a note of it.
 keeps the fields both types have; a length over the new type's limit, as when a wave instrument becomes a pulse
 one, is cut to that limit, and the Editor warns of it first. Renaming an instrument renames it in every note.
 
+**Steps.** An instrument may also change during a note, frame by frame, with up to three lists of steps, typed
+under *Steps during a note* in the instrument editor as values with spaces between, and how many frames each
+step lasts:
+
+| Steps | Types | Values | Meaning |
+| --- | --- | --- | --- |
+| `volume_steps` | all | 0 to 15 | The volume. On a wave note, the wave level a cell volume would choose: 0 mute, 1 to 5 25%, 6 to 11 50%, 12 to 15 100% |
+| `duty_steps` | pulse | 12, 25, 50, 75 | The duty |
+| `pitch_steps` | pulse, wave | −48 to 48, fractions allowed | Semitones above the note: `0 12` jumps an octave, `\| 0 0.3 0 -0.3` is a vibrato. Noise has no period, so no pitch steps |
+
+Step 0 is how the note starts, and step *i* comes *i* × *every* frames later. A `|` marks the step the list goes
+back to after its last (`15 12 | 9 6` plays 15, 12, 9, 6, 9, 6 and so on); without one, the last value holds. A
+note's steps stop at the next note or `off` on its channel, when its length runs out, and at the tune's end. A
+note that starts before a song's loop row also loses the steps that would land after it, as the loop would play
+them on whatever note is playing then.
+
+- **Volume** steps follow a cell's volume: with one, each step is step × volume / 15, rounded. A pulse or noise
+  note whose first step is 0 starts silent (fading up at pace 0) for the later steps to raise. The envelope
+  keeps moving after each volume step, so instruments with volume steps usually have pace 0, and the instrument
+  editor says so otherwise.
+- **Pitch** steps follow a slide: `~D-4` moves the note the steps are above, and the slide itself takes in the
+  step playing then. On a pulse note, a sweep carries on from each pitch step.
+- Step 0 goes in the note itself, and each later step that changes something is an event of the `rc_Audio`
+  (`RC_AUDIO_VOLUME`, `RC_AUDIO_DUTY` or `RC_AUDIO_PERIOD`) of 28 bytes: a change every frame is about 1.7 KB a
+  second. The tune editor shows each tune's events and their size, and the export notes them above each tune.
+
 ### §7.4 Songs and sound effects
 
-A song (`music/<name>.json`) or sound effect (`sounds/<name>.json`) is a grid of rows, each of four cells, for
-CH1 to CH4, typed on the keyboard as on a piano ([§7.10](#710-keys)).
+A song (`music/<name>.json`) or sound effect (`sounds/<name>.json`) is a grid of rows, each of five cells, for
+CH1 to CH5, typed on the keyboard as on a piano ([§7.10](#710-keys)).
 
 - **speed**: the frames a row lasts, 1 to 60, 60 frames being 1 s. It may have a fraction: row *r* starts on
   frame round(*r* × speed). At 4 rows a beat that is 900 / speed beats a minute, which the editor shows.
-- **loop**: the row a song returns to at its end, or `null` to stop there. A sound effect has none.
+- **loop**: the row a song returns to at its end, or `null` to stop there. The export gives the game its frame,
+  to pass to `rc_MusicPlay()` ([§7.9](#79-the-export-and-audioh)). A sound effect has none.
 - A tune has from 1 to 4096 rows. Insert adds a row and Ctrl+Delete removes one, moving the loop row with
   them; shortening a tune that has notes in the rows cut off asks first.
 
@@ -583,21 +615,22 @@ is that of the lower octave of the piano keys, and the cursor moves down by **St
 | `""` | Nothing new: the channel keeps doing what it was doing |
 | `"off"` | Stop the channel |
 | `"C-4 lead 12"` | Play a note: its name, the instrument (optional: the channel's last one, in the order of the rows) and the volume, 0 to 15 (optional: the instrument's) |
-| `"~C-4"` | Slide: change the pitch of the note playing without starting it again (CH1 to CH3) |
+| `"~C-4"` | Slide: change the pitch of the note playing without starting it again (pulse and wave notes) |
 
 A note's name is its letter, then `-`, `#` or `b`, then its octave, and the letter may be small: `C-4`, `C#4`,
-`c4`, `Db4`. C-0 is note 0, and A-4 is note 57, at 440 Hz. CH1 and CH2 play C-2 to B-7, CH3 C-1 to B-6, and CH4
-C-0 to B-7.
+`c4`, `Db4`. C-0 is note 0, and A-4 is note 57, at 440 Hz. Pulse notes play C-2 to B-7, 32-sample wave notes C-1 to B-6,
+24-sample wave notes F-1 to B-6 (lower ones are below the Unit's range), and noise notes C-0 to B-7.
 
-- On CH1 to CH3, the note sets the period: 2048 − 131072 / *f* on a pulse channel and 2048 − 65536 / *f* on the
-  wave channel, for a pitch of *f* Hz, rounded and held to 0 to 2047.
-- On CH3, a cell's volume chooses the wave level: 0 mute, 1 to 5 25%, 6 to 11 50%, 12 to 15 100%.
-- On CH4, the note chooses the noise clock: of the clocks 262144 / (*d* × 2^*s*) Hz the Unit has, for a shift
+- A pulse or wave note sets the period: 2048 − 131072 / *f* for a pulse note, 2048 − 65536 / *f* for a
+  32-sample wave and 2048 − 262144 / (3 × *f*) for a 24-sample wave, for a pitch of *f* Hz, rounded and held to
+  0 to 2047.
+- On a wave note, a cell's volume chooses the wave level: 0 mute, 1 to 5 25%, 6 to 11 50%, 12 to 15 100%.
+- A noise note chooses the noise clock: of the clocks 262144 / (*d* × 2^*s*) Hz the Unit has, for a shift
   *s* of 0 to 13 and a divisor *d* of 0 to 7 (0 counting as ½), the nearest to the note's frequency × 128.
 
-The export turns each cell into the events of an `rc_Music`. Row *r* plays on frame round(*r* × speed); the tune
-lasts round(rows × speed) frames, and loops to its loop row's frame. A wave event goes before each CH3 note
-whose wave is not the one last sent, and again at the loop row.
+The export turns each cell into the events of an `rc_Audio`. Row *r* plays on frame round(*r* × speed); the tune
+lasts round(rows × speed) frames, and loops to its loop row's frame. A wave event goes before each wave note
+whose wave is not the one last sent to its channel, and again at the loop row.
 
 ### §7.6 The preview
 
@@ -610,7 +643,7 @@ device stops the preview, not the Editor.
 | --- | --- |
 | Play, Space, F5 | The tune from the cursor's row (Play and F5: from the start), to its end and once more round its loop, at most 180 s. A long tune renders for a moment first |
 | Typing a note | The note, at most 0.5 s |
-| Play beside an instrument, a wave, or a list entry | One note: an instrument for its length, or until its envelope is done (at most 2 s), else 1 s; a wave for 0.8 s |
+| Play beside an instrument, a wave, or a list entry | One note: an instrument for its length, or until its envelope is done (at most 2 s), or through its steps and twice round their loop (0.5 to 2 s), else 1 s; a wave for 0.8 s |
 | Stop, F8 | Nothing more |
 
 File > Write the open song as .wav and the `wav` command write a song or sound effect once through, mono,
@@ -624,12 +657,13 @@ it.
 | File | What it holds |
 | --- | --- |
 | `audio.json` | `"waves"`, `"instruments"`, `"music"` and `"sounds"`: lists of names. `"export"`: the C folder. `"include"`: the `audio.h` folder |
-| `waves/<name>.json` | `"name"`, `"samples"`: 32 hex digits, a sample each, read in either case and saved in capitals |
-| `instruments/<name>.json` | `"name"`, `"type"` (`"pulse"`, `"wave"` or `"noise"`), then the fields of its type ([§7.3](#73-instruments)); a missing field takes its default |
+| `waves/<name>.json` | `"name"`, `"samples"`: 32 or 24 hex digits, a sample each, read in either case and saved in capitals |
+| `instruments/<name>.json` | `"name"`, `"type"` (`"pulse"`, `"wave"` or `"noise"`), then the fields of its type ([§7.3](#73-instruments)); a missing field takes its default. Any steps: `"volume_steps"`, `"duty_steps"`, `"pitch_steps"`, each `{"values": [...], "every": frames, "loop": index or null}`, left out when there are none |
 | `music/<name>.json` | `"name"`, `"speed"` (default 8), `"loop"` (default 0), `"rows": [row]` |
 | `sounds/<name>.json` | `"name"`, `"speed"` (default 1), `"rows": [row]` |
 
-A **row** is 4 cells ([§7.5](#75-cells)), for CH1 to CH4; a shorter row is filled out with empty cells.
+A **row** is 5 cells ([§7.5](#75-cells)), for CH1 to CH5; a shorter row, as in files from before CH5, is filled
+out with empty cells.
 
 ### §7.8 The check
 
@@ -637,56 +671,58 @@ A **row** is 4 cells ([§7.5](#75-cells)), for CH1 to CH4; a shorter row is fill
 
 | Thing | Rule |
 | --- | --- |
-| Names | Letters, digits and `_`, beginning with a letter; no two of a kind the same without `_` and case ([§4.0](#40-principles-of-operation)); no song or sound effect named `COUNT` |
-| Waves | 32 hex digits |
-| Instruments | A known type, and every field of it within the values of [§7.3](#73-instruments); a wave instrument's wave exists |
+| Names | Letters, digits and `_`, beginning with a letter; no two of a kind the same without `_` and case ([§4.0](#40-principles-of-operation)); no song or sound effect named `COUNT`; no song named `LOOPS`, nor two songs such as `title` and `titleLoop` |
+| Waves | 32 or 24 hex digits |
+| Instruments | A known type, and every field of it within the values of [§7.3](#73-instruments); a wave instrument's wave exists; steps only of the kinds its type has, 1 to 64 values, every 1 to 60 frames, and a loop that is one of the values' indexes, or `null` |
 | Songs, sound effects | Speed 1 to 60; 1 to 4096 rows; a song's loop a row of it, or `null` |
-| Cells | Every cell reads as one of [§7.5](#75-cells), within its channel's range, with an instrument that exists and plays on its channel; no slide on CH4 |
+| Cells | Every cell reads as one of [§7.5](#75-cells), within its instrument's range, with an instrument that exists and plays on its channel; no slide on a noise note, nor on CH4 or CH5 before any note there |
 
 ### §7.9 The export and `audio.h`
 
 The export writes `waves.c`, `music.c`, `sounds.c` and `audio.c`, each holding every thing of its kind in the
-order `audio.json` gives, and `audio_driver.c`, the same in every export. Each tune is commented with its rows,
-speed, length, loop and channels. The export also removes what earlier layouts of the export left behind: one
-file per thing in `music/`, `sounds/` and `waves/` of the C folder, and those folders once that leaves them
-empty.
+order `audio.json` gives. Each tune is commented with its rows, speed, length, loop, channels, and events
+and their size. The export
+also removes what earlier layouts of the export left behind: `audio_driver.c`, one file per thing in `music/`,
+`sounds/` and `waves/` of the C folder, and those folders once that leaves them empty.
 
-`audio.h` declares the waves, the songs, the sound effects and the driver.
+`audio.h` declares the waves, the songs and the sound effects.
 
-**Waves**: `AUD_WAVE_<NAME>[RC_WAVE_BYTES]`, 32 samples of 4 bits, the high half of each byte first, ready for
-`rc_AudioWave()`.
+**Waves**: `AUD_WAVE_<NAME>[RC_WAVE_BYTES]`, 32 samples of 4 bits, or `AUD_WAVE_<NAME>[RC_WAVE24_BYTES]`, 24,
+the high half of each byte first, ready for `rc_AudioWave()` on CH3, or on CH4 and CH5.
 
-**Songs and sound effects**: `AUD_SONG_<NAME>` and `AUD_SFX_<NAME>`, each an `rc_Music`
+**Songs and sound effects**: `AUD_SONG_<NAME>` and `AUD_SFX_<NAME>`, each an `rc_Audio`
 (the Kit's reference, `USAGE.md`, §13). A tune with no events has `NULL` events.
 `AUD_SONGS[]` and `AUD_SFXS[]` list them, in the order `audio.json` gives, with `AUD_SONG_COUNT` and
 `AUD_SFX_COUNT` of them. C has no empty arrays, so with none, a list is declared with one entry, a null, and its
 count is 0.
 
-**The driver** (`audio_driver.c`) plays a song and up to 4 sound effects at a time. The program calls
-`aud_Update()` once a frame:
+**Loop frames**: an `rc_Audio` does not hold one. `AUD_SONG_<NAME>_LOOP` is the frame of a song's loop row, or
+`RC_MUSIC_NO_LOOP` when it has none, and `AUD_SONG_LOOPS[]` lists them in the order of `AUD_SONGS[]`.
 
-    aud_MusicPlay(&AUD_SONG_TITLE);
-    aud_SfxPlay(&AUD_SFX_BLIP);
-    aud_Update();                       /* once every frame */
+**Playing them** is the Kit's job (`USAGE.md`, §13), which steps the song and the sound effects by itself every
+frame:
+
+    rc_MusicPlay(&AUD_SONG_TITLE, AUD_SONG_TITLE_LOOP);
+    rc_MusicPlay(AUD_SONGS[i], AUD_SONG_LOOPS[i]);
+    rc_SfxPlay(&AUD_SFX_BLIP);
 
 | Function | What it does |
 | --- | --- |
-| `aud_MusicPlay(Song)` | Plays a song from its start, replacing the one playing; `NULL` stops it |
-| `aud_MusicStop()` | Stops the song, and the channels it plays that no sound effect holds |
-| `aud_MusicPlaying()` | Whether a song is playing: false once a song with no loop has ended |
-| `aud_SfxPlay(Effect)` | Starts a sound effect, which takes the channels it uses |
-| `aud_SfxStop()` | Stops every sound effect, and the channels they hold |
-| `aud_SfxPlaying()` | Whether any sound effect is playing |
-| `aud_Stop()` | Stops everything |
-| `aud_Update()` | Runs one frame of the song and the sound effects |
+| `rc_MusicPlay(Song, LoopFrame)` | Plays a song from its start, replacing the one playing, and returns to `LoopFrame` at its end |
+| `rc_MusicStop()` | Stops the song |
+| `rc_MusicPlaying()` | Whether a song is playing: false once a song with no loop has ended |
+| `rc_SfxPlay(Effect)` | Starts a sound effect, which takes the channels it uses |
+| `rc_SfxStop()` | Ends every sound effect |
+| `rc_SfxPlaying()` | Whether any sound effect is playing |
 
-A sound effect holds the channels its events use from the moment it starts until it ends, and the song's events
-on those channels are skipped meanwhile. When it ends, those channels stop, and the song takes them back at its
-next note there. A sound effect started on a channel another one holds takes it from that one. If a sound effect
-changed the wave, the song's is put back before its next note on CH3.
+A sound effect holds the channels its events use from the moment it starts until it ends, and takes them from
+any sound effect already holding them. Meanwhile the song plays on unheard on those channels, and is heard
+again, as far along as it has got, when the sound effect ends. A sound effect has its own wave, so it leaves
+the song's alone.
 
-`rc_MusicPlay()` plays a song by itself too, but then sound effects are not kept apart from it, so the program
-should use one or the other.
+Programs written for the driver that earlier exports included (`audio_driver.c`) call the `rc_` functions
+above in place of the `aud_` ones, call `rc_SfxStop()` then `rc_MusicStop()` in place of `aud_Stop()`, and no
+longer call `aud_Update()`.
 
 ### §7.10 Keys
 
