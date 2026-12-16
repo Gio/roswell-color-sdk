@@ -183,7 +183,7 @@ The game starts with the console in this state:
 | Scroll and window | Scroll (0, 0); window at (0, 0), hidden |
 | Sprites | Every sprite hidden, at (0, 0) with tile 0 and attributes 0; sprites 8 by 8 |
 | Palettes | A color game: every color black. A DMG game: every shade selector the plain ramp. |
-| Audio | Every channel silent and panned to both sides; master volume 7 on each side; wave RAM zeros; no song |
+| Audio | Every channel silent and panned to both sides; master volume 7 on each side; wave RAM zeros; no song or sound effect |
 | Controls | Nothing held. An input still held reads as pressed on the first frame. |
 | Frames | `rc_FrameCount()` is 0 |
 | Save | Open ([section 17](#17-saves)) |
@@ -231,7 +231,7 @@ The console runs at exactly 60 frames each second. A frame has five steps:
 1. The controls are read ([section 14](#14-controls)).
 2. The frame function runs.
 3. The picture is composed from the display's state ([section 11](#11-the-picture)).
-4. The song advances by one frame ([section 13](#13-music)), and the frame's 735 stereo samples are generated.
+4. The song and the sound effects advance by one frame ([section 13](#13-music)), and the frame's 735 stereo samples are generated.
 5. The frame count and the system counter advance.
 
 `typedef void (*rc_FrameFn)(void *User)`
@@ -284,7 +284,7 @@ sized by them fit either kind of game. The `RC_DMG_` names hold the DMG values i
 | `RC_MAP_SIZE` | 32 | | A map's width and height, in tiles |
 | `RC_MAX_SPRITES` | 40 | | Sprites |
 | `RC_MAX_SPRITES_PER_LINE` | 10 | | Sprites drawn on one line |
-| `RC_AUDIO_CHANNELS` | 4 | | Audio channels |
+| `RC_AUDIO_CHANNELS` | 5 | | Audio channels |
 | `RC_AUDIO_RATE` | 44100 | | Samples each second |
 | `RC_AUDIO_FRAME_SAMPLES` | 735 | | Stereo samples each frame |
 | `RC_PERIOD_MAX` | 2047 | | The highest period |
@@ -294,7 +294,8 @@ sized by them fit either kind of game. The `RC_DMG_` names hold the DMG values i
 | `RC_WAVE_LENGTH_MAX` | 256 | | The longest length of a wave note |
 | `RC_SWEEP_PACE_MAX`, `RC_SWEEP_SHIFT_MAX` | 7, 7 | | The slowest sweep, and its largest shift |
 | `RC_NOISE_SHIFT_MAX`, `RC_NOISE_DIVISOR_MAX` | 15, 7 | | The noise channel's largest shift and divisor |
-| `RC_WAVE_SAMPLES`, `RC_WAVE_BYTES` | 32, 16 | | Wave RAM, in 4-bit samples and in bytes |
+| `RC_WAVE_SAMPLES`, `RC_WAVE_BYTES` | 32, 16 | | Channel 3's wave RAM, in 4-bit samples and in bytes |
+| `RC_WAVE24_SAMPLES`, `RC_WAVE24_BYTES` | 24, 12 | | The wave RAM of channel 4, and of channel 5 |
 | `RC_MASTER_MAX` | 7 | | The highest master volume |
 | `RC_BUTTON_COUNT` | 8 | | Inputs |
 | `RC_SAVE_SIZE_MIN`, `RC_SAVE_SIZE_MAX` | 4096, 131072 | | The smallest and largest save RAM, other than none |
@@ -529,21 +530,21 @@ Each pixel of the picture is decided in this order:
 
 ## 12. Audio
 
-The console has four channels, mixed into stereo at 44,100 samples each second.
+The console has five channels, mixed into stereo at 44,100 samples each second.
 
 | Channel | Kind | Voice fields it reads |
 | --- | --- | --- |
-| `RC_CH1` | Pulse, with sweep | `Period`, `Length` (to 64), `Volume`, `EnvDir`, `EnvPace`, `Duty`, `SweepPace`, `SweepDir`, `SweepShift` |
-| `RC_CH2` | Pulse | `Period`, `Length` (to 64), `Volume`, `EnvDir`, `EnvPace`, `Duty` |
-| `RC_CH3` | Wave | `Period`, `Length` (to 256), `WaveLevel` |
-| `RC_CH4` | Noise | `Length` (to 64), `Volume`, `EnvDir`, `EnvPace`, `NoiseWidth`, `NoiseShift`, `NoiseDivisor` |
+| `RC_CH1`, `RC_CH2` | Pulse, with sweep | `Period`, `Length` (to 64), `Volume`, `EnvDir`, `EnvPace`, `Duty`, `SweepPace`, `SweepDir`, `SweepShift` |
+| `RC_CH3` | Wave, 32 samples | `Period`, `Length` (to 256), `WaveLevel` |
+| `RC_CH4`, `RC_CH5` | Wave, 24 samples, when `Noise` is 0 | `Noise`, `Period`, `Length` (to 256), `WaveLevel` |
+| | Noise, when `Noise` is 1 | `Noise`, `Length` (to 64), `Volume`, `EnvDir`, `EnvPace`, `NoiseWidth`, `NoiseShift`, `NoiseDivisor` |
 
 A note is described by an `rc_Voice`. A channel ignores the fields it does not read, and a value out of range
 is held to the nearest legal one.
 
 | Field | Values | Meaning |
 | --- | --- | --- |
-| `Period` | 0 to 2047 | The pitch. A pulse channel sounds 131072 / (2048 − `Period`) Hz, and the wave channel 65536 / (2048 − `Period`) Hz. |
+| `Period` | 0 to 2047 | The pitch. A pulse note sounds 131072 / (2048 − `Period`) Hz, a 32-sample wave 65536 / (2048 − `Period`) Hz, and a 24-sample wave 262144 / (3 × (2048 − `Period`)) Hz. |
 | `Length` | 0 to the channel's limit | How long the note sounds, in 1/256 of a second. 0 sounds until stopped. |
 | `Volume` | 0 to 15 | The starting volume |
 | `EnvDir` | `RC_ENV_DOWN`, `RC_ENV_UP` | Whether the envelope lowers or raises the volume |
@@ -552,13 +553,15 @@ is held to the nearest legal one.
 | `SweepPace` | 0 to 7 | Every `SweepPace` / 128 of a second, the sweep moves the period. 0 turns the sweep off. |
 | `SweepDir` | `RC_SWEEP_UP`, `RC_SWEEP_DOWN` | Whether the sweep raises or lowers the period, and so the pitch |
 | `SweepShift` | 0 to 7 | Each sweep step moves the period by `Period >> SweepShift`. 0 turns the sweep off. |
-| `WaveLevel` | `RC_WAVE_MUTE`, `RC_WAVE_100`, `RC_WAVE_50`, `RC_WAVE_25` | The wave channel's volume: silent, full, half or a quarter |
+| `WaveLevel` | `RC_WAVE_MUTE`, `RC_WAVE_100`, `RC_WAVE_50`, `RC_WAVE_25` | A wave's volume: silent, full, half or a quarter |
 | `NoiseWidth` | `RC_NOISE_15BIT`, `RC_NOISE_7BIT` | The noise generator's length. 7 bits repeats sooner, and sounds more like a tone. |
 | `NoiseShift` | 0 to 15 | With `NoiseDivisor`, the noise generator's rate: 262144 / (*d* × 2^`NoiseShift`) Hz, where *d* is `NoiseDivisor`, or ½ when it is 0. From 14 the generator stops, and the channel is silent. |
 | `NoiseDivisor` | 0 to 7 | See `NoiseShift` |
+| `Noise` | 0, 1 | The kind of note on channel 4 or 5: a wave or noise |
 
-For a pitch of *f* Hz, a pulse channel's period is 2048 − 131072 / *f*, and the wave channel's is
-2048 − 65536 / *f*. The same period sounds an octave lower on the wave channel.
+For a pitch of *f* Hz, a pulse note's period is 2048 − 131072 / *f*, a 32-sample wave's is 2048 − 65536 / *f*,
+and a 24-sample wave's is 2048 − 262144 / (3 × *f*). The same period sounds an octave lower on channel 3 than
+on a pulse channel, and a fourth higher on channel 4 or 5 than on channel 3.
 
 A note of length *L* sounds for exactly ⌈*L* × 44100 / 256⌉ samples. An upward sweep that would carry the
 period past 2047 stops the channel. The sweep tests this as the note starts, at each step and one step ahead,
@@ -575,8 +578,15 @@ so a note may stop a step early.
 : Silences a channel.
 
 `void rc_AudioPeriod(int Channel, int Period)`
-: Changes the period of the note on channel 1, 2 or 3 without restarting it, for slides and vibrato. On
-  channel 1 the sweep continues from the new period. Channel 4 has no period.
+: Changes the period of a pulse or wave note without restarting it, for slides and vibrato. A sweep
+  continues from the new period. Noise has no period.
+
+`void rc_AudioVolume(int Channel, int Volume)`
+: Changes the volume of the note on a channel without restarting it: 0 to 15 for pulse and noise, an
+  `RC_WAVE_` level for a wave. An envelope carries on from the new volume.
+
+`void rc_AudioDuty(int Channel, int Duty)`
+: Changes the duty of the note on channel 1 or 2 without restarting it.
 
 `void rc_AudioPan(int Channel, int Pan)`
 : Sends a channel to `RC_PAN_OFF`, `RC_PAN_LEFT`, `RC_PAN_RIGHT` or `RC_PAN_BOTH`. The pan is kept from note
@@ -585,9 +595,10 @@ so a note may stop a step early.
 `void rc_AudioMaster(int Left, int Right)`
 : Sets the volume of each side, 0 to 7. Level *n* is (*n* + 1) / 8 of full volume, so 0 is quiet but audible.
 
-`void rc_AudioWave(const uint8_t Wave[16])`
-: Copies 16 bytes into wave RAM: 32 samples of 4 bits, the high half of each byte first. The wave channel
-  reads wave RAM as it plays, so a change is heard at once.
+`void rc_AudioWave(int Channel, const uint8_t *Wave)`
+: Loads the wave RAM of channel 3, 4 or 5: 4-bit samples, the high half of each byte first. Channel 3 takes 16
+  bytes (32 samples), and channels 4 and 5 take 12 bytes (24 samples). Each has its own wave RAM, which keeps
+  its shape while channel 4 or 5 plays noise. A wave note reads it as it plays, so a change is heard at once.
 
 `bool rc_AudioActive(int Channel)`
 : True while a channel sounds. False once its length runs out, its sweep overflows or it is stopped, and for
@@ -595,7 +606,7 @@ so a note may stop a step early.
 
 **The mix.** Each side adds the channels panned to it, scaled by its master volume. A filter takes out any
 constant level, so silence and steady levels settle at zero. Each channel's output is averaged over the time
-each sample covers, which keeps high pitches clean.
+each sample covers, which keeps high pitches clean. All five channels at full volume reach full scale.
 
 ---
 
@@ -607,10 +618,10 @@ call to an audio function.
 ```c
 typedef struct rc_MusicEvent {
     uint32_t Frame;         /* the song's frame it plays on; events are sorted by it */
-    uint8_t  Channel;       /* RC_CH1 to RC_CH4 */
+    uint8_t  Channel;       /* RC_CH1 to RC_CH5 */
     uint8_t  Op;            /* what it does, below */
-    uint16_t Value;         /* for RC_MUSIC_PERIOD and RC_MUSIC_PAN */
-    const uint8_t *Wave;    /* for RC_MUSIC_WAVE: 16 bytes */
+    uint16_t Value;         /* for RC_MUSIC_PERIOD, PAN, VOLUME and DUTY */
+    const uint8_t *Wave;    /* for RC_MUSIC_WAVE */
     rc_Voice Voice;         /* for RC_MUSIC_PLAY */
 } rc_MusicEvent;
 
@@ -628,7 +639,9 @@ struct rc_Music {
 | `RC_MUSIC_STOP` | `rc_AudioStop(Channel)` |
 | `RC_MUSIC_PERIOD` | `rc_AudioPeriod(Channel, Value)` |
 | `RC_MUSIC_PAN` | `rc_AudioPan(Channel, Value)` |
-| `RC_MUSIC_WAVE` | `rc_AudioWave(Wave)`; `Channel` is ignored |
+| `RC_MUSIC_WAVE` | `rc_AudioWave(Channel, Wave)` |
+| `RC_MUSIC_VOLUME` | `rc_AudioVolume(Channel, Value)` |
+| `RC_MUSIC_DUTY` | `rc_AudioDuty(Channel, Value)` |
 
 **Playing.** Each frame, before the audio is generated, the events of the song's current frame are played in
 the table's order, and the song moves on a frame. At its end, a song with a `LoopFrame` from 0 to
@@ -645,9 +658,30 @@ the table's order, and the song moves on a frame. At its end, a song with a `Loo
 `bool rc_MusicPlaying(void)`
 : True while a song plays.
 
-**Sound effects** are notes the game plays itself, with `rc_AudioPlay()`. They share the four channels with
-the song, which has no priority over them: an effect on a channel the song uses lasts until the song's next
-event on that channel. A song that stops or ends silences the channels it has used, effects on them included.
+### Sound effects
+
+A sound effect is an `rc_Music` that borrows channels. It holds every channel its events name, from the call
+until its `FrameCount` frames have played. Its `LoopFrame` is ignored.
+
+Meanwhile the song, and notes from `rc_AudioPlay()`, carry on unheard on those channels, and are heard again,
+as far along as they have got, when the effect gives them back. The effect has its own wave RAM, which starts
+as a copy of the game's, and its pan starts as the channel's. The audio functions act on the game's side of a
+borrowed channel; `rc_AudioActive()` and `rc_DebugChannel()` report what is heard.
+
+A new effect takes the channels it needs from effects already playing, and one left with none ends.
+
+`void rc_SfxPlay(const rc_Music *Effect)`
+: Starts a sound effect, whose frame 0 sounds in the frame that called it. An effect that is `NULL`, has a
+  `FrameCount` of 0, names no channel, or has events but `NULL` for `Events` is not started.
+
+`void rc_SfxStop(void)`
+: Ends every sound effect.
+
+`bool rc_SfxPlaying(void)`
+: True while a sound effect holds a channel.
+
+**Single notes.** A note started with `rc_AudioPlay()` shares its channel with the song on equal terms: it
+lasts until the song's next event there, and a song that stops or ends silences it.
 
 ---
 
@@ -954,20 +988,21 @@ typedef struct rc_LineInfo {
 typedef struct rc_ChannelInfo {
     bool  Active;
     int   Period;               /* the period now, after any sweep */
-    float FrequencyHz;          /* the pitch, or the noise generator's rate on channel 4 */
-    int   Volume;               /* the envelope's volume now: channels 1, 2 and 4 */
+    float FrequencyHz;          /* the pitch, or a noise note's rate */
+    int   Volume;               /* the envelope's volume now: pulse and noise */
     int   Duty;                 /* channels 1 and 2 */
     int   EnvDir;
     int   EnvPace;
     int   LengthLeft;           /* 1/256 s left; 0 for no length */
     int   Pan;
-    int   SweepPace;            /* channel 1 */
-    int   SweepDir;             /* channel 1 */
-    int   SweepShift;           /* channel 1 */
-    int   WaveLevel;            /* channel 3 */
-    int   NoiseWidth;           /* channel 4 */
-    int   NoiseShift;           /* channel 4 */
-    int   NoiseDivisor;         /* channel 4 */
+    int   SweepPace;            /* channels 1 and 2 */
+    int   SweepDir;             /* channels 1 and 2 */
+    int   SweepShift;           /* channels 1 and 2 */
+    int   WaveLevel;            /* wave notes */
+    bool  Noise;                /* channel 4 or 5 playing noise */
+    int   NoiseWidth;           /* noise notes */
+    int   NoiseShift;           /* noise notes */
+    int   NoiseDivisor;         /* noise notes */
 } rc_ChannelInfo;
 ```
 

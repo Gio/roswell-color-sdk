@@ -334,7 +334,7 @@ screen to the side: to take one off its lines, hide it with `rc_SpriteShow()`.
 ## 8. Sound effects and music
 
 **A sound effect** is a note the game plays itself. A note is an `rc_Voice`, with its unused fields zero. A
-jump, on the pulse channel with the sweep, rising in pitch as it fades:
+jump, on a pulse channel with the sweep, rising in pitch as it fades:
 
 ```c
 static void PlayJump(void)
@@ -368,11 +368,16 @@ static void PlayHit(void)
     v.Volume = 15;
     v.EnvDir = RC_ENV_DOWN;
     v.EnvPace = 1;
+    v.Noise = 1;                /* channel 4 as a noise channel */
     v.NoiseShift = 4;
     v.NoiseDivisor = 1;
     rc_AudioPlay(RC_CH4, &v);
 }
 ```
+
+Channels 4 and 5 each play one of two kinds of note. With `Noise` 1 it is noise, as in the hit. With `Noise`
+0 it is a wave of 24 samples, whose period for *f* Hz is 2048 − 262144 / (3 × *f*). Its shape is loaded with
+`rc_AudioWave(RC_CH4, shape)`, in 12 bytes.
 
 **Music** is a table of events, sorted by frame, which the library plays one frame at a time. This one plays a
 bass line on the wave channel, which takes its shape from wave RAM, and a melody on the second pulse channel.
@@ -385,7 +390,7 @@ static const uint8_t TRIANGLE[RC_WAVE_BYTES] = {
 };
 
 static const rc_MusicEvent TUNE_EVENTS[] = {
-    { .Frame = 0,  .Op = RC_MUSIC_WAVE, .Wave = TRIANGLE },
+    { .Frame = 0,  .Channel = RC_CH3, .Op = RC_MUSIC_WAVE, .Wave = TRIANGLE },
     { .Frame = 0,  .Channel = RC_CH3, .Op = RC_MUSIC_PLAY,
       .Voice = { .Period = 1750, .WaveLevel = RC_WAVE_100 } },          /* A3 */
     { .Frame = 0,  .Channel = RC_CH2, .Op = RC_MUSIC_PLAY,
@@ -408,9 +413,28 @@ The song is 120 frames, two seconds, and loops to frame 0. `rc_MusicPlay(&TUNE)`
 `rc_MusicStop()` stops it. The same period sounds an octave lower on the wave channel, whose period for *f* Hz
 is 2048 − 65536 / *f*.
 
-**Sharing the channels.** Effects and the song share the four channels. The jump above uses channel 1 and the
-hit channel 4, which this song leaves free. An effect on a channel the song uses is cut off at the song's next
-event there.
+**Sharing the channels.** A note started with `rc_AudioPlay()` shares its channel with the song: it lasts
+until the song's next event there. The jump above uses channel 1 and the hit channel 4, which this song leaves
+free.
+
+An effect on a channel the song does use is written as a table of events, like a song, and played with
+`rc_SfxPlay()`:
+
+```c
+static const rc_MusicEvent COIN_EVENTS[] = {
+    { .Frame = 0, .Channel = RC_CH2, .Op = RC_MUSIC_PLAY,
+      .Voice = { .Period = 1915, .Volume = 12, .Duty = RC_DUTY_25 } },  /* B5 */
+    { .Frame = 5, .Channel = RC_CH2, .Op = RC_MUSIC_PERIOD, .Value = 1949 },  /* E6 */
+    { .Frame = 12, .Channel = RC_CH2, .Op = RC_MUSIC_VOLUME, .Value = 5 },
+};
+
+static const rc_Music COIN = {
+    COIN_EVENTS, sizeof COIN_EVENTS / sizeof COIN_EVENTS[0], 20, RC_MUSIC_NO_LOOP
+};
+```
+
+`rc_SfxPlay(&COIN)` holds channel 2 for 20 frames. The song plays on unheard there, and comes back when the
+effect ends.
 
 ---
 

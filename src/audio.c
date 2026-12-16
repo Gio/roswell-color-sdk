@@ -1,4 +1,5 @@
-/* audio.c - the four channels, music player and stereo mixer.
+/* audio.c - the five channels, the song and sound effect players and the
+ * stereo mixer.
  * Time unit: one sample is CLOCK units, one clock tick RATE units. Each sample
  * averages a channel's level over the time it covers.
  */
@@ -10,6 +11,11 @@
 #define CLOCK       2097152u
 #define RATE        ((uint32_t)RC_AUDIO_RATE)
 #define DC_BLOCK    0.996f
+#define WAVES       3       /* channels with wave RAM: CH3, CH4, CH5 */
+
+/* Each channel has two layers. The effect layer is heard while a sound effect
+ * holds the channel, and the base layer plays on underneath. */
+enum { BASE, EFFECT, LAYERS };
 
 typedef struct {
     bool     Active;
@@ -26,7 +32,14 @@ typedef struct {
     uint32_t SweepAcc;
     int      SweepCount;
     int      Pan;
+    const uint8_t *Wave; /* this layer's wave RAM */
 } ChannelState;
+
+typedef struct {
+    const rc_Music *Data;   /* NULL = idle */
+    uint32_t Frame, Next;
+    uint8_t  Channels;      /* bits: those a song has played on, or an effect holds */
+} Player;
 
 static const uint8_t DUTY[4][8] = {
     { 0, 0, 0, 0, 0, 0, 0, 1 },
@@ -35,52 +48,66 @@ static const uint8_t DUTY[4][8] = {
     { 0, 1, 1, 1, 1, 1, 1, 0 },
 };
 
-static ChannelState Channels[RC_AUDIO_CHANNELS];
-static uint8_t      WaveRam[RC_WAVE_BYTES];
+static ChannelState Channels[LAYERS][RC_AUDIO_CHANNELS];
+static uint8_t      WaveRam[LAYERS][WAVES][RC_WAVE_BYTES];
+static uint8_t      Borrowed;   /* bits: channels a sound effect holds */
 static int          MasterL, MasterR;
 static float        DcInL, DcInR, DcOutL, DcOutR;
 
-static const rc_Music *Song;
-static uint32_t     MusicFrame, MusicNext;
-static uint8_t      MusicUsed;
+static Player       Song, Effects[RC_AUDIO_CHANNELS];
 
 static int Clamp(int v, int Lo, int Hi) { return v < Lo ? Lo : v > Hi ? Hi : v; }
+
+static bool ChannelOk(int Ch) { return Ch >= 0 && Ch < RC_AUDIO_CHANNELS; }
+
+/* Whether a channel's note is a wave. v.Noise is 1 only for noise on CH4, CH5. */
+static bool IsWave(int Ch, const ChannelState *c) { return Ch >= RC_CH3 && !c->v.Noise; }
+
+/* Bytes of wave RAM a channel has. */
+static int WaveBytes(int Ch)
+{
+    return Ch == RC_CH3 ? RC_WAVE_BYTES : Ch == RC_CH4 || Ch == RC_CH5 ? RC_WAVE24_BYTES : 0;
+}
+
+static uint8_t *WaveAt(int Layer, int Ch) { return WaveRam[Layer][Ch - RC_CH3]; }
+
+/* The layer of a channel that is mixed. */
+static ChannelState *Heard(int Ch) { return &Channels[(Borrowed >> Ch) & 1][Ch]; }
 
 void rc__AudioReset(void)
 {
     int i;
     memset(Channels, 0, sizeof Channels);
-    for (i = 0; i < RC_AUDIO_CHANNELS; i++) Channels[i].Pan = RC_PAN_BOTH;
+    for (i = 0; i < RC_AUDIO_CHANNELS; i++) Channels[BASE][i].Pan = RC_PAN_BOTH;
     memset(WaveRam, 0, sizeof WaveRam);
     MasterL = MasterR = RC_MASTER_MAX;
     DcInL = DcInR = DcOutL = DcOutR = 0.0f;
-    Song = NULL;
-    MusicFrame = MusicNext = 0;
-    MusicUsed = 0;
+    memset(&Song, 0, sizeof Song);
+    memset(Effects, 0, sizeof Effects);
+    Borrowed = 0;
 }
 
 /* Length of one waveform step, in clock ticks. 0 means the channel never steps. */
 static uint32_t StepTicks(int Index, const ChannelState *c)
 {
-    switch (Index) {
-    case RC_CH1:
-    case RC_CH2: return 2u * (uint32_t)(2048 - c->Period);
-    case RC_CH3: return (uint32_t)(2048 - c->Period);
-    default:
+    if (c->v.Noise) {
         if (c->v.NoiseShift >= 14) return 0;
         return (c->v.NoiseDivisor ? 8u * c->v.NoiseDivisor : 4u) << c->v.NoiseShift;
     }
+    return (Index == RC_CH1 || Index == RC_CH2 ? 2u : 1u) * (uint32_t)(2048 - c->Period);
 }
 
 static void Advance(int Index, ChannelState *c)
 {
-    if (Index == RC_CH4) {
+    if (c->v.Noise) {
         unsigned Bit = (c->Lfsr ^ (c->Lfsr >> 1)) & 1u;
         c->Lfsr = (uint16_t)((c->Lfsr >> 1) | (Bit << 14));
         if (c->v.NoiseWidth == RC_NOISE_7BIT)
             c->Lfsr = (uint16_t)((c->Lfsr & ~(1u << 6)) | (Bit << 6));
     } else if (Index == RC_CH3) {
         c->Position = (c->Position + 1) % RC_WAVE_SAMPLES;
+    } else if (IsWave(Index, c)) {
+        c->Position = (c->Position + 1) % RC_WAVE24_SAMPLES;
     } else {
         c->Position = (c->Position + 1) % 8;
     }
@@ -88,18 +115,13 @@ static void Advance(int Index, ChannelState *c)
 
 static int Level(int Index, const ChannelState *c)
 {
-    switch (Index) {
-    case RC_CH1:
-    case RC_CH2:
-        return DUTY[c->v.Duty][c->Position] ? c->Volume : 0;
-    case RC_CH3: {
-        int Byte = WaveRam[c->Position / 2];
+    if (c->v.Noise) return (c->Lfsr & 1u) ? 0 : c->Volume;
+    if (IsWave(Index, c)) {
+        int Byte = c->Wave[c->Position / 2];
         int Sample = (c->Position & 1) ? (Byte & 15) : (Byte >> 4);
         return c->v.WaveLevel == RC_WAVE_MUTE ? 0 : Sample >> (c->v.WaveLevel - 1);
     }
-    default:
-        return (c->Lfsr & 1u) ? 0 : c->Volume;
-    }
+    return DUTY[c->v.Duty][c->Position] ? c->Volume : 0;
 }
 
 static int SweepTarget(const ChannelState *c)
@@ -118,7 +140,7 @@ static void TickTimers(int Index, ChannelState *c)
         }
     }
 
-    if (Index != RC_CH3 && c->v.EnvPace) {
+    if (!IsWave(Index, c) && c->v.EnvPace) {
         c->EnvAcc += 64;
         if (c->EnvAcc >= RATE) {
             c->EnvAcc -= RATE;
@@ -130,7 +152,7 @@ static void TickTimers(int Index, ChannelState *c)
         }
     }
 
-    if (Index == RC_CH1 && c->v.SweepPace && c->v.SweepShift) {
+    if (Index <= RC_CH2 && c->v.SweepPace && c->v.SweepShift) {
         c->SweepAcc += 128;
         if (c->SweepAcc >= RATE) {
             c->SweepAcc -= RATE;
@@ -183,21 +205,22 @@ static uint32_t Render(int Index, ChannelState *c)
 
 /* --- Channel control ----------------------------------------------------- */
 
-static bool ChannelOk(int Ch) { return Ch >= 0 && Ch < RC_AUDIO_CHANNELS; }
-
-void rc_AudioPlay(int Channel, const rc_Voice *Voice)
+static void Play(int Layer, int Channel, const rc_Voice *Voice)
 {
     ChannelState *c;
     int Pan, MaxLength;
+    bool Wave;
     rc_Voice v;
 
     if (!ChannelOk(Channel) || !Voice) return;
-    c = &Channels[Channel];
+    c = &Channels[Layer][Channel];
     Pan = c->Pan;
     v = *Voice;
 
-    MaxLength = Channel == RC_CH3 ? RC_WAVE_LENGTH_MAX : RC_PULSE_LENGTH_MAX;
-    v.Period        = (uint16_t)Clamp(v.Period, 0, RC_PERIOD_MAX);
+    v.Noise = (uint8_t)((Channel == RC_CH4 || Channel == RC_CH5) && v.Noise);
+    Wave = Channel >= RC_CH3 && !v.Noise;
+    MaxLength = Wave ? RC_WAVE_LENGTH_MAX : RC_PULSE_LENGTH_MAX;
+    v.Period        = (uint16_t)(v.Noise ? 0 : Clamp(v.Period, 0, RC_PERIOD_MAX));
     v.Length        = (uint16_t)Clamp(v.Length, 0, MaxLength);
     v.Volume        = (uint8_t)Clamp(v.Volume, 0, RC_VOLUME_MAX);
     v.EnvDir        = (uint8_t)Clamp(v.EnvDir, RC_ENV_DOWN, RC_ENV_UP);
@@ -213,6 +236,7 @@ void rc_AudioPlay(int Channel, const rc_Voice *Voice)
 
     memset(c, 0, sizeof *c);
     c->Pan = Pan;
+    if (Channel >= RC_CH3) c->Wave = WaveAt(Layer, Channel);
     c->v = v;
     c->Period = v.Period;
     c->Volume = v.Volume;
@@ -221,29 +245,65 @@ void rc_AudioPlay(int Channel, const rc_Voice *Voice)
     c->Active = true;
 
     /* A silent envelope that can only go down never starts. */
-    if (Channel != RC_CH3 && v.Volume == 0 && v.EnvDir == RC_ENV_DOWN) c->Active = false;
+    if (!Wave && v.Volume == 0 && v.EnvDir == RC_ENV_DOWN) c->Active = false;
 
     /* The sweep checks for overflow as the note starts. */
-    if (Channel == RC_CH1 && v.SweepPace && v.SweepShift && SweepTarget(c) > RC_PERIOD_MAX)
+    if (Channel <= RC_CH2 && v.SweepPace && v.SweepShift && SweepTarget(c) > RC_PERIOD_MAX)
         c->Active = false;
 }
 
-void rc_AudioStop(int Channel)
+static void Stop(int Layer, int Channel)
 {
-    if (ChannelOk(Channel)) Channels[Channel].Active = false;
+    if (ChannelOk(Channel)) Channels[Layer][Channel].Active = false;
 }
 
-void rc_AudioPeriod(int Channel, int Period)
+static void SetPeriod(int Layer, int Channel, int Period)
 {
-    if (Channel < RC_CH1 || Channel > RC_CH3) return;
-    Channels[Channel].Period = Clamp(Period, 0, RC_PERIOD_MAX);
-    Channels[Channel].v.Period = (uint16_t)Channels[Channel].Period;
+    ChannelState *c;
+    if (!ChannelOk(Channel)) return;
+    c = &Channels[Layer][Channel];
+    if (c->v.Noise) return;
+    c->Period = Clamp(Period, 0, RC_PERIOD_MAX);
+    c->v.Period = (uint16_t)c->Period;
 }
 
-void rc_AudioPan(int Channel, int Pan)
+static void SetVolume(int Layer, int Channel, int Volume)
 {
-    if (ChannelOk(Channel)) Channels[Channel].Pan = Clamp(Pan, RC_PAN_OFF, RC_PAN_BOTH);
+    ChannelState *c;
+    if (!ChannelOk(Channel)) return;
+    c = &Channels[Layer][Channel];
+    if (IsWave(Channel, c)) c->v.WaveLevel = (uint8_t)Clamp(Volume, RC_WAVE_MUTE, RC_WAVE_25);
+    else c->Volume = Clamp(Volume, 0, RC_VOLUME_MAX);
 }
+
+static void SetDuty(int Layer, int Channel, int Duty)
+{
+    if (Channel == RC_CH1 || Channel == RC_CH2)
+        Channels[Layer][Channel].v.Duty = (uint8_t)Clamp(Duty, RC_DUTY_12, RC_DUTY_75);
+}
+
+static void SetPan(int Layer, int Channel, int Pan)
+{
+    if (ChannelOk(Channel)) Channels[Layer][Channel].Pan = Clamp(Pan, RC_PAN_OFF, RC_PAN_BOTH);
+}
+
+static void SetWave(int Layer, int Channel, const uint8_t *Wave)
+{
+    int Bytes = WaveBytes(Channel);
+    if (Wave && Bytes) memcpy(WaveAt(Layer, Channel), Wave, (size_t)Bytes);
+}
+
+void rc_AudioPlay(int Channel, const rc_Voice *Voice) { Play(BASE, Channel, Voice); }
+
+void rc_AudioStop(int Channel) { Stop(BASE, Channel); }
+
+void rc_AudioPeriod(int Channel, int Period) { SetPeriod(BASE, Channel, Period); }
+
+void rc_AudioVolume(int Channel, int Volume) { SetVolume(BASE, Channel, Volume); }
+
+void rc_AudioDuty(int Channel, int Duty) { SetDuty(BASE, Channel, Duty); }
+
+void rc_AudioPan(int Channel, int Pan) { SetPan(BASE, Channel, Pan); }
 
 void rc_AudioMaster(int Left, int Right)
 {
@@ -251,77 +311,148 @@ void rc_AudioMaster(int Left, int Right)
     MasterR = Clamp(Right, 0, RC_MASTER_MAX);
 }
 
-void rc_AudioWave(const uint8_t Wave[RC_WAVE_BYTES])
-{
-    if (Wave) memcpy(WaveRam, Wave, RC_WAVE_BYTES);
-}
+void rc_AudioWave(int Channel, const uint8_t *Wave) { SetWave(BASE, Channel, Wave); }
 
 bool rc_AudioActive(int Channel)
 {
-    return ChannelOk(Channel) && Channels[Channel].Active;
+    return ChannelOk(Channel) && Heard(Channel)->Active;
 }
 
-/* --- Music --------------------------------------------------------------- */
+/* --- Players ------------------------------------------------------------- */
 
-static void MusicSilence(void)
+static bool Playable(const rc_Music *m)
 {
-    int i;
-    for (i = 0; i < RC_AUDIO_CHANNELS; i++)
-        if (MusicUsed & (1u << i)) rc_AudioStop(i);
-    MusicUsed = 0;
+    return m && m->FrameCount && (m->Events || !m->EventCount);
+}
+
+static void RunEvent(int Layer, const rc_MusicEvent *e)
+{
+    switch (e->Op) {
+    case RC_MUSIC_PLAY:   Play(Layer, e->Channel, &e->Voice); break;
+    case RC_MUSIC_STOP:   Stop(Layer, e->Channel); break;
+    case RC_MUSIC_PERIOD: SetPeriod(Layer, e->Channel, e->Value); break;
+    case RC_MUSIC_PAN:    SetPan(Layer, e->Channel, e->Value); break;
+    case RC_MUSIC_WAVE:   SetWave(Layer, e->Channel, e->Wave); break;
+    case RC_MUSIC_VOLUME: SetVolume(Layer, e->Channel, e->Value); break;
+    case RC_MUSIC_DUTY:   SetDuty(Layer, e->Channel, e->Value); break;
+    default: break;
+    }
 }
 
 void rc_MusicStop(void)
 {
-    if (Song) MusicSilence();
-    Song = NULL;
+    int i;
+    if (!Song.Data) return;
+    for (i = 0; i < RC_AUDIO_CHANNELS; i++)
+        if (Song.Channels & (1u << i)) Stop(BASE, i);
+    memset(&Song, 0, sizeof Song);
 }
 
 void rc_MusicPlay(const rc_Music *Music)
 {
     rc_MusicStop();
-    if (!Music || Music->FrameCount == 0 || (!Music->Events && Music->EventCount)) return;
-    Song = Music;
-    MusicFrame = 0;
-    MusicNext = 0;
+    if (Playable(Music)) Song.Data = Music;
 }
 
-bool rc_MusicPlaying(void) { return Song != NULL; }
-
-static void MusicEvent(const rc_MusicEvent *e)
-{
-    if (e->Op == RC_MUSIC_WAVE) { rc_AudioWave(e->Wave); return; }
-    if (!ChannelOk(e->Channel)) return;
-    MusicUsed |= (uint8_t)(1u << e->Channel);
-    switch (e->Op) {
-    case RC_MUSIC_PLAY:   rc_AudioPlay(e->Channel, &e->Voice); break;
-    case RC_MUSIC_STOP:   rc_AudioStop(e->Channel); break;
-    case RC_MUSIC_PERIOD: rc_AudioPeriod(e->Channel, e->Value); break;
-    case RC_MUSIC_PAN:    rc_AudioPan(e->Channel, e->Value); break;
-    default: break;
-    }
-}
+bool rc_MusicPlaying(void) { return Song.Data != NULL; }
 
 static void MusicTick(void)
 {
-    const rc_Music *m = Song;
+    const rc_Music *m = Song.Data;
     if (!m) return;
 
     /* The end is handled next frame, so the last frame sounds. */
-    if (MusicFrame >= m->FrameCount) {
+    if (Song.Frame >= m->FrameCount) {
         if (m->LoopFrame < 0 || (uint32_t)m->LoopFrame >= m->FrameCount) {
             rc_MusicStop();
             return;
         }
-        MusicFrame = (uint32_t)m->LoopFrame;
-        MusicNext = 0;
-        while (MusicNext < m->EventCount && m->Events[MusicNext].Frame < MusicFrame)
-            MusicNext++;
+        Song.Frame = (uint32_t)m->LoopFrame;
+        Song.Next = 0;
+        while (Song.Next < m->EventCount && m->Events[Song.Next].Frame < Song.Frame)
+            Song.Next++;
     }
 
-    while (MusicNext < m->EventCount && m->Events[MusicNext].Frame <= MusicFrame)
-        MusicEvent(&m->Events[MusicNext++]);
-    MusicFrame++;
+    while (Song.Next < m->EventCount && m->Events[Song.Next].Frame <= Song.Frame) {
+        const rc_MusicEvent *e = &m->Events[Song.Next++];
+        if (e->Op != RC_MUSIC_WAVE && ChannelOk(e->Channel))
+            Song.Channels |= (uint8_t)(1u << e->Channel);
+        RunEvent(BASE, e);
+    }
+    Song.Frame++;
+}
+
+/* Gives an effect's channels back and frees its player. */
+static void Release(Player *p)
+{
+    int i;
+    for (i = 0; i < RC_AUDIO_CHANNELS; i++) {
+        if (!(p->Channels & (1u << i))) continue;
+        Channels[EFFECT][i].Active = false;
+        Borrowed &= (uint8_t)~(1u << i);
+    }
+    memset(p, 0, sizeof *p);
+}
+
+void rc_SfxPlay(const rc_Music *Effect)
+{
+    Player *p;
+    uint32_t n;
+    uint8_t Mask = 0;
+    int i;
+
+    if (!Playable(Effect)) return;
+    for (n = 0; n < Effect->EventCount; n++) {
+        int Ch = Effect->Events[n].Channel;
+        if (ChannelOk(Ch)) Mask |= (uint8_t)(1u << Ch);
+    }
+    if (!Mask) return;
+
+    /* The new effect takes its channels from others; one left with none ends. */
+    for (i = 0; i < RC_AUDIO_CHANNELS; i++) {
+        Effects[i].Channels &= (uint8_t)~Mask;
+        if (!Effects[i].Channels) Effects[i].Data = NULL;
+    }
+    /* There are as many players as channels, so one is free. */
+    for (p = Effects; p->Data; p++) { }
+
+    p->Data = Effect;
+    p->Frame = p->Next = 0;
+    p->Channels = Mask;
+
+    for (i = 0; i < RC_AUDIO_CHANNELS; i++) {
+        ChannelState *c = &Channels[EFFECT][i];
+        if (!(Mask & (1u << i))) continue;
+        memset(c, 0, sizeof *c);
+        c->Pan = Channels[BASE][i].Pan;
+        if (i >= RC_CH3) memcpy(WaveAt(EFFECT, i), WaveAt(BASE, i), RC_WAVE_BYTES);
+    }
+    Borrowed |= Mask;
+}
+
+void rc_SfxStop(void)
+{
+    int i;
+    for (i = 0; i < RC_AUDIO_CHANNELS; i++) Release(&Effects[i]);
+}
+
+bool rc_SfxPlaying(void) { return Borrowed != 0; }
+
+static void SfxTick(Player *p)
+{
+    const rc_Music *m = p->Data;
+    if (!m) return;
+
+    if (p->Frame >= m->FrameCount) {
+        Release(p);
+        return;
+    }
+    while (p->Next < m->EventCount && m->Events[p->Next].Frame <= p->Frame) {
+        const rc_MusicEvent *e = &m->Events[p->Next++];
+        int Ch = e->Channel;
+        if (ChannelOk(Ch) && (p->Channels & (1u << Ch))) RunEvent(EFFECT, e);
+    }
+    p->Frame++;
 }
 
 /* --- Mixer --------------------------------------------------------------- */
@@ -340,15 +471,19 @@ void rc__AudioFrame(int16_t Out[RC_AUDIO_FRAME_SAMPLES * 2])
     int n, i;
 
     MusicTick();
+    for (i = 0; i < RC_AUDIO_CHANNELS; i++) SfxTick(&Effects[i]);
 
     for (n = 0; n < RC_AUDIO_FRAME_SAMPLES; n++) {
         uint32_t SumL = 0, SumR = 0;
         float l, r, Yl, Yr;
 
         for (i = 0; i < RC_AUDIO_CHANNELS; i++) {
-            uint32_t v = Render(i, &Channels[i]);
-            if (Channels[i].Pan & RC_PAN_LEFT) SumL += v;
-            if (Channels[i].Pan & RC_PAN_RIGHT) SumR += v;
+            int Layer = (Borrowed >> i) & 1;
+            uint32_t v[LAYERS];
+            v[BASE] = Render(i, &Channels[BASE][i]);
+            v[EFFECT] = Render(i, &Channels[EFFECT][i]);
+            if (Channels[Layer][i].Pan & RC_PAN_LEFT) SumL += v[Layer];
+            if (Channels[Layer][i].Pan & RC_PAN_RIGHT) SumR += v[Layer];
         }
 
         l = ((float)SumL / FullScale) * (float)(MasterL + 1) / 8.0f;
@@ -372,7 +507,7 @@ void rc__DbgChannel(int Channel, rc_ChannelInfo *Out)
     if (!Out) return;
     memset(Out, 0, sizeof *Out);
     if (!ChannelOk(Channel)) return;
-    c = &Channels[Channel];
+    c = Heard(Channel);
 
     Out->Active = c->Active;
     Out->Period = c->Period;
@@ -386,14 +521,16 @@ void rc__DbgChannel(int Channel, rc_ChannelInfo *Out)
     Out->SweepDir = c->v.SweepDir;
     Out->SweepShift = c->v.SweepShift;
     Out->WaveLevel = c->v.WaveLevel;
+    Out->Noise = c->v.Noise;
     Out->NoiseWidth = c->v.NoiseWidth;
     Out->NoiseShift = c->v.NoiseShift;
     Out->NoiseDivisor = c->v.NoiseDivisor;
 
-    if (Channel == RC_CH4) {
+    if (c->v.Noise) {
         float d = c->v.NoiseDivisor ? (float)c->v.NoiseDivisor : 0.5f;
         Out->FrequencyHz = 262144.0f / (d * (float)(1u << c->v.NoiseShift));
     } else {
-        Out->FrequencyHz = (Channel == RC_CH3 ? 65536.0f : 131072.0f) / (float)(2048 - c->Period);
+        float Clock = Channel == RC_CH3 ? 65536.0f : Channel >= RC_CH4 ? 262144.0f / 3.0f : 131072.0f;
+        Out->FrequencyHz = Clock / (float)(2048 - c->Period);
     }
 }
