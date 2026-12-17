@@ -1,7 +1,7 @@
 # Roswell Color SDK: guide
 
-This guide shows, by example, how to write, build and run a game with the Roswell Color SDK. Every function,
-setting and rule it uses is described in full in the reference, [`USAGE.md`](USAGE.md).
+This guide shows, by example, how to write, build, and run a game with the Roswell Color SDK. Every function,
+setting, and rule it uses is described in full in the reference, [`USAGE.md`](USAGE.md).
 
 1. [A first game](#1-a-first-game)
 2. [Building and running it](#2-building-and-running-it)
@@ -92,7 +92,7 @@ emcc -std=c99 -O2 -I. -Ircsdk-v1.0.0/inc -Ircsdk-v1.0.0/inc/rcsdk \
 ```
 
 `-I.` comes first so that the firmware, too, compiles against the game's own `bios.h`. The build writes
-`game.html`, `game.js` and `game.wasm`. A browser loads them from a web server:
+`game.html`, `game.js`, and `game.wasm`. A browser loads them from a web server:
 
 ```sh
 emrun game.html
@@ -123,7 +123,7 @@ The top of the game's `bios.h` says what the game is:
 #define BIOS_SAVE_SIZE      8192        /*   8 KB */
 ```
 
-1. **The game.** Fill in the title, version, company and year, in printable ASCII. The title is also the
+1. **The game.** Fill in the title, version, company, and year, in printable ASCII. The title is also the
    page's title. Text too long for its limit stops the build.
 2. **A DMG game** uncomments `RC_DMG`, and may name color schemes ([section 12](#12-a-dmg-game)).
 3. **The save's name.** Make a UUID once, as the game is begun, with `uuidgen` or Python's `uuid.uuid4()`,
@@ -333,55 +333,65 @@ screen to the side: to take one off its lines, hide it with `rc_SpriteShow()`.
 
 ## 8. Sound effects and music
 
-**A sound effect** is a note the game plays itself. A note is an `rc_Voice`, with its unused fields zero. A
-jump, on a pulse channel with the sweep, rising in pitch as it fades:
+**Audio** is a table of events, sorted by frame, which the library plays one frame at a time. A sound effect
+and music are both written this way, and how they are played makes the difference.
+
+**A sound effect** is a sound the game plays each time something happens: a jump, a hit, a coin picked up.
+It is a single note or a short sequence of notes, played once with `rc_SfxPlay()`. A note is an `rc_Voice`,
+with its unused fields zero. A jump is one note, on a pulse channel with the sweep, rising in pitch as it
+fades:
 
 ```c
-static void PlayJump(void)
-{
-    rc_Voice v = { 0 };
+static const rc_AudioEvent JUMP_EVENTS[] = {
+    { .Frame = 0, .Channel = RC_CH1, .Op = RC_AUDIO_NOTE,
+      .Voice = { .Period = 1100, .Length = 16, .Volume = 12, .EnvPace = 2, .Duty = RC_DUTY_50,
+                 .SweepPace = 1, .SweepDir = RC_SWEEP_UP, .SweepShift = 4 } },
+};
 
-    v.Period = 1100;            /* 138 Hz, rising */
-    v.Length = 16;              /* 1/16 of a second */
-    v.Volume = 12;
-    v.EnvDir = RC_ENV_DOWN;
-    v.EnvPace = 2;
-    v.Duty = RC_DUTY_50;
-    v.SweepPace = 1;
-    v.SweepDir = RC_SWEEP_UP;
-    v.SweepShift = 4;
-    rc_AudioPlay(RC_CH1, &v);
-}
+static const rc_Audio JUMP = { JUMP_EVENTS, 1, 4 };
 ```
 
 A pulse channel sounds 131072 / (2048 − *period*) Hz, so the period for *f* Hz is 2048 − 131072 / *f*: 440 Hz
-is 1750. Every 1/128 of a second the sweep adds a sixteenth of the period, and the jump rises from 138 Hz to
-about 350 before its length runs out. A sweep that would carry the period past 2047 stops the note, so a
-rising sweep starts low. A hit, on the noise channel:
+is 1750. The note starts at 138 Hz and lasts 1/16 of a second, which the effect's 4 frames cover. Every 1/128
+of a second the sweep adds a sixteenth of the period, and the pitch rises to about 350 Hz. A sweep that would
+carry the period past 2047 stops the note, so a rising sweep starts low. A hit is one note on channel 4,
+playing noise:
 
 ```c
-static void PlayHit(void)
-{
-    rc_Voice v = { 0 };
+static const rc_AudioEvent HIT_EVENTS[] = {
+    { .Frame = 0, .Channel = RC_CH4, .Op = RC_AUDIO_NOTE,
+      .Voice = { .Length = 8, .Volume = 15, .EnvPace = 1,
+                 .Noise = 1, .NoiseShift = 4, .NoiseDivisor = 1 } },
+};
 
-    v.Length = 8;
-    v.Volume = 15;
-    v.EnvDir = RC_ENV_DOWN;
-    v.EnvPace = 1;
-    v.Noise = 1;                /* channel 4 as a noise channel */
-    v.NoiseShift = 4;
-    v.NoiseDivisor = 1;
-    rc_AudioPlay(RC_CH4, &v);
-}
+static const rc_Audio HIT = { HIT_EVENTS, 1, 2 };
 ```
 
 Channels 4 and 5 each play one of two kinds of note. With `Noise` 1 it is noise, as in the hit. With `Noise`
 0 it is a wave of 24 samples, whose period for *f* Hz is 2048 − 262144 / (3 × *f*). Its shape is loaded with
 `rc_AudioWave(RC_CH4, shape)`, in 12 bytes.
 
-**Music** is a table of events, sorted by frame, which the library plays one frame at a time. This one plays a
-bass line on the wave channel, which takes its shape from wave RAM, and a melody on the second pulse channel.
-The bass slides from A to E with `RC_MUSIC_PERIOD`, which changes the pitch without restarting the note:
+A coin is two quick notes that fade:
+
+```c
+static const rc_AudioEvent COIN_EVENTS[] = {
+    { .Frame = 0, .Channel = RC_CH2, .Op = RC_AUDIO_NOTE,
+      .Voice = { .Period = 1915, .Volume = 12, .Duty = RC_DUTY_25 } },  /* B5 */
+    { .Frame = 5, .Channel = RC_CH2, .Op = RC_AUDIO_PERIOD, .Value = 1949 },  /* E6 */
+    { .Frame = 12, .Channel = RC_CH2, .Op = RC_AUDIO_VOLUME, .Value = 5 },
+};
+
+static const rc_Audio COIN = {
+    COIN_EVENTS, sizeof COIN_EVENTS / sizeof COIN_EVENTS[0], 20
+};
+```
+
+`rc_SfxPlay(&JUMP)`, `rc_SfxPlay(&HIT)`, and `rc_SfxPlay(&COIN)` play them. Each holds the channels its events
+name for as many frames as it is long.
+
+**Music** plays until it is stopped. This tune is a bass line on channel 3, which takes its 32-sample shape
+from wave RAM, and a melody on the second pulse channel. The bass slides from A to E with `RC_AUDIO_PERIOD`,
+which changes the pitch without restarting the note:
 
 ```c
 static const uint8_t TRIANGLE[RC_WAVE_BYTES] = {
@@ -389,52 +399,35 @@ static const uint8_t TRIANGLE[RC_WAVE_BYTES] = {
     0xFE, 0xDC, 0xBA, 0x98, 0x76, 0x54, 0x32, 0x10
 };
 
-static const rc_MusicEvent TUNE_EVENTS[] = {
-    { .Frame = 0,  .Channel = RC_CH3, .Op = RC_MUSIC_WAVE, .Wave = TRIANGLE },
-    { .Frame = 0,  .Channel = RC_CH3, .Op = RC_MUSIC_PLAY,
+static const rc_AudioEvent TUNE_EVENTS[] = {
+    { .Frame = 0,  .Channel = RC_CH3, .Op = RC_AUDIO_WAVE, .Wave = TRIANGLE },
+    { .Frame = 0,  .Channel = RC_CH3, .Op = RC_AUDIO_NOTE,
       .Voice = { .Period = 1750, .WaveLevel = RC_WAVE_100 } },          /* A3 */
-    { .Frame = 0,  .Channel = RC_CH2, .Op = RC_MUSIC_PLAY,
+    { .Frame = 0,  .Channel = RC_CH2, .Op = RC_AUDIO_NOTE,
       .Voice = { .Period = 1750, .Volume = 10, .EnvPace = 3, .Duty = RC_DUTY_50 } },  /* A4 */
-    { .Frame = 30, .Channel = RC_CH2, .Op = RC_MUSIC_PLAY,
+    { .Frame = 30, .Channel = RC_CH2, .Op = RC_AUDIO_NOTE,
       .Voice = { .Period = 1812, .Volume = 10, .EnvPace = 3, .Duty = RC_DUTY_50 } },  /* C#5 */
-    { .Frame = 60, .Channel = RC_CH3, .Op = RC_MUSIC_PERIOD, .Value = 1650 },          /* E3 */
-    { .Frame = 60, .Channel = RC_CH2, .Op = RC_MUSIC_PLAY,
+    { .Frame = 60, .Channel = RC_CH3, .Op = RC_AUDIO_PERIOD, .Value = 1650 },          /* E3 */
+    { .Frame = 60, .Channel = RC_CH2, .Op = RC_AUDIO_NOTE,
       .Voice = { .Period = 1849, .Volume = 10, .EnvPace = 3, .Duty = RC_DUTY_50 } },  /* E5 */
-    { .Frame = 90, .Channel = RC_CH2, .Op = RC_MUSIC_PLAY,
+    { .Frame = 90, .Channel = RC_CH2, .Op = RC_AUDIO_NOTE,
       .Voice = { .Period = 1812, .Volume = 10, .EnvPace = 3, .Duty = RC_DUTY_50 } },  /* C#5 */
 };
 
-static const rc_Music TUNE = {
-    TUNE_EVENTS, sizeof TUNE_EVENTS / sizeof TUNE_EVENTS[0], 120, 0
+static const rc_Audio TUNE = {
+    TUNE_EVENTS, sizeof TUNE_EVENTS / sizeof TUNE_EVENTS[0], 120
 };
 ```
 
-The song is 120 frames, two seconds, and loops to frame 0. `rc_MusicPlay(&TUNE)` starts it, and
-`rc_MusicStop()` stops it. The same period sounds an octave lower on the wave channel, whose period for *f* Hz
-is 2048 − 65536 / *f*.
+The tune is 120 frames, two seconds. `rc_MusicPlay(&TUNE, 0)` starts it and repeats it from frame 0 until
+`rc_MusicStop()` stops it. A later frame in place of 0 plays an introduction once and repeats the rest, and
+`RC_MUSIC_NO_LOOP` plays the whole tune once. The same period sounds an octave lower on channel 3, whose
+period for *f* Hz is 2048 − 65536 / *f*.
 
-**Sharing the channels.** A note started with `rc_AudioPlay()` shares its channel with the song: it lasts
-until the song's next event there. The jump above uses channel 1 and the hit channel 4, which this song leaves
-free.
-
-An effect on a channel the song does use is written as a table of events, like a song, and played with
-`rc_SfxPlay()`:
-
-```c
-static const rc_MusicEvent COIN_EVENTS[] = {
-    { .Frame = 0, .Channel = RC_CH2, .Op = RC_MUSIC_PLAY,
-      .Voice = { .Period = 1915, .Volume = 12, .Duty = RC_DUTY_25 } },  /* B5 */
-    { .Frame = 5, .Channel = RC_CH2, .Op = RC_MUSIC_PERIOD, .Value = 1949 },  /* E6 */
-    { .Frame = 12, .Channel = RC_CH2, .Op = RC_MUSIC_VOLUME, .Value = 5 },
-};
-
-static const rc_Music COIN = {
-    COIN_EVENTS, sizeof COIN_EVENTS / sizeof COIN_EVENTS[0], 20, RC_MUSIC_NO_LOOP
-};
-```
-
-`rc_SfxPlay(&COIN)` holds channel 2 for 20 frames. The song plays on unheard there, and comes back when the
-effect ends.
+**Sharing the channels.** A sound effect takes its channels even while the music is using them. The coin takes
+channel 2 from this tune: the tune plays on unheard there, and is heard again, as far along as it has got,
+when the coin ends. `rc_AudioNote()` plays one note on a channel directly, without a table. It does not hold
+the channel, so the music's next note there replaces it.
 
 ---
 
@@ -445,7 +438,7 @@ effect ends.
 true if any of them is:
 
 ```c
-if (rc_Pressed(RC_BTN_A)) PlayJump();
+if (rc_Pressed(RC_BTN_A)) rc_SfxPlay(&JUMP);
 if (rc_Held(RC_BTN_LEFT))  { PlayerX--; FacingLeft = true; }
 if (rc_Held(RC_BTN_RIGHT)) { PlayerX++; FacingLeft = false; }
 if (rc_Held(RC_BTN_LEFT | RC_BTN_RIGHT)) Step = (int)(rc_FrameCount() / 8 % 2);
@@ -516,7 +509,7 @@ no two players press **Start** on the same one, so mixing it in at that press se
 ```c
 if (StartLetGo && rc_Pressed(RC_BTN_START)) {
     Seed ^= rc_SystemCounter();
-    rc_MusicPlay(&TUNE);
+    rc_MusicPlay(&TUNE, 0);
     rc_Run(PlayFrame, NULL);
 }
 ```
@@ -670,7 +663,7 @@ The cartridge header names them, by uncommenting its two lines:
 
 The count must be a plain number, which the firmware tests with `#if`.
 
-While the wordmark is up, the player holds **A**, **B** and **C** and presses **Up** or **Down** to step
+While the wordmark is up, the player holds **A**, **B**, and **C** and presses **Up** or **Down** to step
 through the schemes. The wordmark is drawn in each one, with the four shades in blocks under it, and waits
 while the player picks. `bios_Scheme()` tells the game which scheme was picked.
 
@@ -694,8 +687,8 @@ the call:
 [rc] game.c:88: sprite palette 9 is outside 0..7
 ```
 
-A panel at the top-left of the page shows the banks, tiles, sprites and colors in use, the busiest line, the
-channels and the inputs. `rc_DebugOverlay(false)` hides it. Sprites that the ten-on-a-line rule drops are
+A panel at the top-left of the page shows the banks, tiles, sprites, and colors in use, the busiest line, the
+channels, and the inputs. `rc_DebugOverlay(false)` hides it. Sprites that the ten-on-a-line rule drops are
 printed as the set of them changes, and `rc_DebugLine()` tells which sprites cover a given line.
 
 The `rc_Debug` functions can stay in a release build, where they do nothing.

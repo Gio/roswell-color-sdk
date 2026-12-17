@@ -243,7 +243,7 @@ typedef struct rc_Voice {
     uint8_t  Noise;        /* CH4, CH5: 1 = noise, 0 = wave */
 } rc_Voice;
 
-void rc_AudioPlay(int Channel, const rc_Voice *Voice);
+void rc_AudioNote(int Channel, const rc_Voice *Voice);
 
 void rc_AudioStop(int Channel);
 
@@ -264,9 +264,13 @@ bool rc_AudioActive(int Channel);
 
 /* --- Music --------------------------------------------------------------- */
 
-typedef struct rc_Music rc_Music;
+typedef struct rc_Audio rc_Audio;
 
-void rc_MusicPlay(const rc_Music *Music);
+/* As LoopFrame, plays the music once. */
+#define RC_MUSIC_NO_LOOP (-1)
+
+/* Repeats until stopped, returning to LoopFrame at the end. */
+void rc_MusicPlay(const rc_Audio *Audio, int32_t LoopFrame);
 
 void rc_MusicStop(void);
 
@@ -275,7 +279,8 @@ bool rc_MusicPlaying(void);
 
 /* --- Sound effects ------------------------------------------------------- */
 
-void rc_SfxPlay(const rc_Music *Effect);
+/* Plays once, over the music. */
+void rc_SfxPlay(const rc_Audio *Audio);
 
 void rc_SfxStop(void);
 
@@ -316,34 +321,30 @@ typedef struct rc_PaletteData {
 
 void rc_PaletteLoad(const rc_PaletteData *Data);
 
-/* What a music event does. */
+/* What an audio event does. */
 enum {
-    RC_MUSIC_PLAY = 0,   /* rc_AudioPlay(Channel, &Voice) */
-    RC_MUSIC_STOP,       /* rc_AudioStop(Channel) */
-    RC_MUSIC_PERIOD,     /* rc_AudioPeriod(Channel, Value) */
-    RC_MUSIC_PAN,        /* rc_AudioPan(Channel, Value) */
-    RC_MUSIC_WAVE,       /* rc_AudioWave(Channel, Wave) */
-    RC_MUSIC_VOLUME,     /* rc_AudioVolume(Channel, Value) */
-    RC_MUSIC_DUTY        /* rc_AudioDuty(Channel, Value) */
+    RC_AUDIO_NOTE = 0,   /* rc_AudioNote(Channel, &Voice) */
+    RC_AUDIO_STOP,       /* rc_AudioStop(Channel) */
+    RC_AUDIO_PERIOD,     /* rc_AudioPeriod(Channel, Value) */
+    RC_AUDIO_PAN,        /* rc_AudioPan(Channel, Value) */
+    RC_AUDIO_WAVE,       /* rc_AudioWave(Channel, Wave) */
+    RC_AUDIO_VOLUME,     /* rc_AudioVolume(Channel, Value) */
+    RC_AUDIO_DUTY        /* rc_AudioDuty(Channel, Value) */
 };
 
-typedef struct rc_MusicEvent {
-    uint32_t Frame;        /* frames since song start; must not decrease */
+typedef struct rc_AudioEvent {
+    uint32_t Frame;        /* frame it plays on; must not decrease */
     uint8_t  Channel;      /* RC_CH1..RC_CH5 */
-    uint8_t  Op;           /* RC_MUSIC_... */
-    uint16_t Value;        /* for RC_MUSIC_PERIOD, PAN, VOLUME and DUTY */
-    const uint8_t *Wave;   /* for RC_MUSIC_WAVE */
-    rc_Voice Voice;        /* for RC_MUSIC_PLAY */
-} rc_MusicEvent;
+    uint8_t  Op;           /* RC_AUDIO_... */
+    uint16_t Value;        /* for RC_AUDIO_PERIOD, PAN, VOLUME, and DUTY */
+    const uint8_t *Wave;   /* for RC_AUDIO_WAVE */
+    rc_Voice Voice;        /* for RC_AUDIO_NOTE */
+} rc_AudioEvent;
 
-/* RC_MUSIC_NO_LOOP as LoopFrame makes a song end instead of looping. */
-#define RC_MUSIC_NO_LOOP (-1)
-
-struct rc_Music {
-    const rc_MusicEvent *Events;
+struct rc_Audio {
+    const rc_AudioEvent *Events;
     uint32_t EventCount;
-    uint32_t FrameCount;    /* song length in frames (60 = one second) */
-    int32_t  LoopFrame;     /* frame to return to at the end, or RC_MUSIC_NO_LOOP */
+    uint32_t FrameCount;    /* length in frames (60 = one second) */
 };
 
 
@@ -463,6 +464,7 @@ void rc__DbgLine(int Line, rc_LineInfo *Out);
 int  rc__DbgDropped(int Out[RC_MAX_SPRITES]);
 int  rc__DbgSpriteDroppedLines(int Sprite);
 void rc__DbgChannel(int Channel, rc_ChannelInfo *Out);
+bool rc__DbgWaveVolume(int Channel);
 void rc__DbgInput(rc_InputInfo *Out);
 rc_Color rc__DbgPixel(int x, int y);
 const int16_t *rc__DbgAudio(void);
@@ -658,7 +660,7 @@ static inline void rc__CheckSpriteShow(const char *File, int Line, int i, bool s
     RC__RANGE("sprite", i, 0, RC_MAX_SPRITES - 1);
     (rc_SpriteShow)(i, s);
 }
-static inline void rc__CheckAudioPlay(const char *File, int Line, int Ch, const rc_Voice *v) {
+static inline void rc__CheckAudioNote(const char *File, int Line, int Ch, const rc_Voice *v) {
     RC__RANGE("channel", Ch, RC_CH1, RC_CH5);
     RC__WARN_IF(!v, "voice is NULL");
     if (v) {
@@ -686,7 +688,7 @@ static inline void rc__CheckAudioPlay(const char *File, int Line, int Ch, const 
             RC__RANGE("noise divisor", v->NoiseDivisor, 0, RC_NOISE_DIVISOR_MAX);
         }
     }
-    (rc_AudioPlay)(Ch, v);
+    (rc_AudioNote)(Ch, v);
 }
 static inline void rc__CheckAudioStop(const char *File, int Line, int Ch) {
     RC__RANGE("channel", Ch, RC_CH1, RC_CH5);
@@ -699,7 +701,7 @@ static inline void rc__CheckAudioPeriod(const char *File, int Line, int Ch, int 
 }
 static inline void rc__CheckAudioVolume(const char *File, int Line, int Ch, int v) {
     RC__RANGE("channel", Ch, RC_CH1, RC_CH5);
-    if (Ch == RC_CH3) RC__RANGE("wave level", v, RC_WAVE_MUTE, RC_WAVE_25);
+    if (rc__DbgWaveVolume(Ch)) RC__RANGE("wave level", v, RC_WAVE_MUTE, RC_WAVE_25);
     else RC__RANGE("volume", v, 0, RC_VOLUME_MAX);
     (rc_AudioVolume)(Ch, v);
 }
@@ -723,27 +725,27 @@ static inline void rc__CheckAudioWave(const char *File, int Line, int Ch, const 
     RC__WARN_IF(!w, "wave data is NULL");
     (rc_AudioWave)(Ch, w);
 }
-static inline void rc__CheckWaveEvents(const char *File, int Line, const rc_Music *m) {
+static inline void rc__CheckWaveEvents(const char *File, int Line, const rc_Audio *m) {
     uint32_t i;
     if (m->Events) for (i = 0; i < m->EventCount; i++)
-        RC__WARN_IF(m->Events[i].Op == RC_MUSIC_WAVE && m->Events[i].Channel < RC_CH3,
+        RC__WARN_IF(m->Events[i].Op == RC_AUDIO_WAVE && m->Events[i].Channel < RC_CH3,
                     "wave event %u is on a pulse channel", (unsigned)i);
 }
-static inline void rc__CheckMusicPlay(const char *File, int Line, const rc_Music *m) {
+static inline void rc__CheckMusicPlay(const char *File, int Line, const rc_Audio *m, int32_t LoopFrame) {
     RC__WARN_IF(!m || (!m->Events && m->EventCount), "music data is NULL");
     if (m) {
         uint32_t i;
         RC__WARN_IF(m->FrameCount == 0, "music has no frames");
-        RC__WARN_IF(m->LoopFrame != RC_MUSIC_NO_LOOP &&
-                    (m->LoopFrame < 0 || (uint32_t)m->LoopFrame >= m->FrameCount),
-                    "music loop frame %d is outside the song", (int)m->LoopFrame);
+        RC__WARN_IF(LoopFrame != RC_MUSIC_NO_LOOP &&
+                    (LoopFrame < 0 || (uint32_t)LoopFrame >= m->FrameCount),
+                    "music loop frame %d is outside the music", (int)LoopFrame);
         if (m->Events) for (i = 1; i < m->EventCount; i++)
             RC__WARN_IF(m->Events[i].Frame < m->Events[i - 1].Frame, "music event %u is out of order", (unsigned)i);
         rc__CheckWaveEvents(File, Line, m);
     }
-    (rc_MusicPlay)(m);
+    (rc_MusicPlay)(m, LoopFrame);
 }
-static inline void rc__CheckSfxPlay(const char *File, int Line, const rc_Music *m) {
+static inline void rc__CheckSfxPlay(const char *File, int Line, const rc_Audio *m) {
     RC__WARN_IF(!m || (!m->Events && m->EventCount), "sound effect data is NULL");
     if (m) {
         uint32_t i;
@@ -814,7 +816,7 @@ static inline void rc__CheckReset(void)                  { (rc_Reset)(); rc__Dbg
 #define rc_SpriteTile(...)      rc__CheckSpriteTile(__FILE__, __LINE__, __VA_ARGS__)
 #define rc_SpriteAttr(...)      rc__CheckSpriteAttr(__FILE__, __LINE__, __VA_ARGS__)
 #define rc_SpriteShow(...)      rc__CheckSpriteShow(__FILE__, __LINE__, __VA_ARGS__)
-#define rc_AudioPlay(...)       rc__CheckAudioPlay(__FILE__, __LINE__, __VA_ARGS__)
+#define rc_AudioNote(...)       rc__CheckAudioNote(__FILE__, __LINE__, __VA_ARGS__)
 #define rc_AudioStop(...)       rc__CheckAudioStop(__FILE__, __LINE__, __VA_ARGS__)
 #define rc_AudioPeriod(...)     rc__CheckAudioPeriod(__FILE__, __LINE__, __VA_ARGS__)
 #define rc_AudioVolume(...)     rc__CheckAudioVolume(__FILE__, __LINE__, __VA_ARGS__)
