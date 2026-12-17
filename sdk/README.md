@@ -36,15 +36,15 @@ Its principal characteristics are as follows.
 | **Tiles** | Pictures are made from tiles of 8 by 8 picture elements, at 2 bits each. The video memory holds 768 tiles, in banks which the program arranges itself. |
 | **Layers** | A background of 32 by 32 tiles, which scrolls and repeats at its edges, and an opaque window over it. Each tile on a layer has its own palette, reflection, and priority over the objects. |
 | **Objects** | 40 movable objects of 8 by 8 or 8 by 16 picture elements, of which at most 10 are drawn on any one line |
-| **Sound** | 4 channels: a pulse channel with frequency sweep, a second pulse channel, a wave channel of 32 samples, and a noise channel. Stereo output, each channel to the left, the right, or both. |
+| **Sound** | 5 channels: two pulse channels with frequency sweep, a wave channel of 32 samples, and two channels which each play a wave of 24 samples or noise. Stereo output, each channel to the left, the right, or both. |
 | **Controls** | A direction pad and four buttons: A, B, C, and START |
 | **Cartridge RAM** | None, or from 4K to 128K bytes, for the program's saved data |
 
 The Unit also keeps the time of day, which the program reads in seconds. Its
 microcontroller is driven by a 4.194304 MHz crystal, and has a 16-bit
 free-running counter that returns to zero once each second. The Kit's library
-plays music by itself, and the program's sound effects share the four channels
-with it.
+plays music by itself, and lends the music's channels to the program's sound
+effects for as long as they last.
 
 ### §2.1 The Roswell Pod
 

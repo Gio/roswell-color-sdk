@@ -1,6 +1,6 @@
 # Roswell Color SDK: reference
 
-This is the reference for the Roswell Color SDK: every function, limit, data format and rule of the library
+This is the reference for the Roswell Color SDK: every function, limit, data format, and rule of the library
 (`rc_dev.h`) and the firmware (`bios.h`, `bios.c`), and the procedure for building the SDK. The guide,
 [`GUIDE.md`](GUIDE.md), shows them in use.
 
@@ -16,7 +16,7 @@ This is the reference for the Roswell Color SDK: every function, limit, data for
 10. [Sprites](#10-sprites)
 11. [The picture](#11-the-picture)
 12. [Audio](#12-audio)
-13. [Music](#13-music)
+13. [Music and sound effects](#13-music-and-sound-effects)
 14. [Controls](#14-controls)
 15. [System clock](#15-system-clock)
 16. [DMG mode](#16-dmg-mode)
@@ -32,7 +32,7 @@ This is the reference for the Roswell Color SDK: every function, limit, data for
 
 | Prefix | Belongs to |
 | --- | --- |
-| `rc_`, `RC_` | The library. These are the functions, types and constants a game uses. |
+| `rc_`, `RC_` | The library. These are the functions, types, and constants a game uses. |
 | `bios_`, `BIOS_` | The firmware: the cartridge header's settings, and the firmware's functions a game may call. |
 | `bios__` | The library's functions for the firmware alone, which start the console and open the save. |
 | `rc__` | The library's internals, and the checks of the debug build. Nothing calls them directly. |
@@ -40,17 +40,17 @@ This is the reference for the Roswell Color SDK: every function, limit, data for
 **Nothing fails.** Saves aside, no function reports an error, and every call does as much of its work as it
 can:
 
-- An index out of range (a palette, bank, slot, layer, map cell, sprite or channel) makes the call do nothing.
+- An index out of range (a palette, bank, slot, layer, map cell, sprite, or channel) makes the call do nothing.
 - A value out of range is held to the nearest legal value. The scroll is the exception: it wraps.
 - A block of data that partly fits is copied as far as it fits.
 - A `NULL` pointer where data is expected makes the call do nothing.
 
 The debug build reports each of these as it happens ([section 18](#18-debug)).
 
-**When a change shows.** The library holds the console's state: tiles, maps, palettes, sprites and audio
+**When a change shows.** The library holds the console's state: tiles, maps, palettes, sprites, and audio
 channels. Once a frame, after the game's frame function returns, it draws the picture from that state and
 generates that frame's audio. A change shows in the picture of the frame that made it, and only the state as
-the frame ends is drawn: a palette, scroll or sprite cannot be changed partway down the screen.
+the frame ends is drawn: a palette, scroll, or sprite cannot be changed partway down the screen.
 
 ---
 
@@ -66,7 +66,7 @@ the frame ends is drawn: a palette, scroll or sprite cannot be changed partway d
 | `lib/rcsdk/librc.a` | The library |
 | `lib/raylib/libraylib.web.a` | raylib, built for the web |
 | `bios/bios.c` | The firmware's source |
-| `README.md`, `USAGE.md`, `GUIDE.md`, `LICENSE` | The introduction, this reference, the guide and the license |
+| `README.md`, `USAGE.md`, `GUIDE.md`, `LICENSE` | The introduction, this reference, the guide, and the license |
 
 A game is built from four things:
 
@@ -89,7 +89,7 @@ emcc -std=c99 -O2 -I. -Ircsdk-v1.0.0/inc -Ircsdk-v1.0.0/inc/rcsdk \
 ```
 
 `-sUSE_GLFW=3` is required: raylib reaches the browser through Emscripten's GLFW. The build writes
-`game.html`, `game.js` and `game.wasm`, which a browser loads from a web server, such as `emrun game.html`
+`game.html`, `game.js`, and `game.wasm`, which a browser loads from a web server, such as `emrun game.html`
 or `python3 -m http.server` in that folder.
 
 The page is the console alone. The picture fills the page at the largest whole-number scale that fits,
@@ -132,8 +132,8 @@ the console writes into every save, so the game still appears in a catalog of sa
 **The schemes.** The schemes are read only in a DMG game. `BIOS_SCHEMES` names an array of schemes,
 `ART_DMG_SCHEMES` in the template, and `BIOS_SCHEME_COUNT` the number of them, `ART_DMG_SCHEME_COUNT`, as an
 integer constant that the preprocessor can test: the firmware tests it with `#if`. A scheme is an
-`art_Scheme`, whose members `Bg`, `Obp0` and `Obp1` are each four `rc_Color`s: the colors of shades 0 to 3
-for the background, sprite palette 0 and sprite palette 1. The game's `art.h`, which `bios.h` includes,
+`art_Scheme`, whose members `Bg`, `Obp0`, and `Obp1` are each four `rc_Color`s: the colors of shades 0 to 3
+for the background, sprite palette 0, and sprite palette 1. The game's `art.h`, which `bios.h` includes,
 declares them.
 
 ---
@@ -153,13 +153,13 @@ here, with the game's title as its title.
 
 1. The console is reset. The wordmark's tiles are loaded into a single bank, bound to background slot 0, and
    written into the background map.
-2. The wordmark fades in over 30 frames, holds for 90 and fades out over 30: 150 frames, two and a half
+2. The wordmark fades in over 30 frames, holds for 90, and fades out over 30: 150 frames, two and a half
    seconds. In a color game, background palette 0 fades from white to the wordmark's colors. In a DMG game,
    the shades fade in four steps.
 3. **Start** skips the rest of the sequence, and the hand-over takes place in that frame.
 
 **The scheme picker.** A DMG game with two or more schemes shows the four shades as blocks under the wordmark.
-While the player holds **A**, **B** and **C** together, **Down** steps to the next scheme and **Up** to the
+While the player holds **A**, **B**, and **C** together, **Up** steps to the next scheme and **Down** to the
 previous one, wrapping around, and the wordmark is drawn in the scheme being picked. The hold does not end
 while the three buttons are held. **Start** still skips, keeping the scheme. With one scheme there is no
 picker, and that scheme is used. With none, a DMG game is shown on the DMG's own green screen
@@ -168,7 +168,7 @@ picker, and that scheme is used. With none, a DMG game is shown on the DMG's own
 ### The hand-over
 
 1. The console is reset ([`rc_Reset()`](#5-the-frame)). A DMG game keeps the scheme's colors.
-2. The save is opened with the cartridge header's UUID, key and size.
+2. The save is opened with the cartridge header's UUID, key, and size.
 3. The console's entries are written into the save ([section 17](#17-saves)). If any of them changed, as on
    the game's first run, the save is committed.
 4. `rc_GameStart()` is called. It runs inside a frame, so `rc_Run()` there installs the game's frame function
@@ -183,7 +183,7 @@ The game starts with the console in this state:
 | Scroll and window | Scroll (0, 0); window at (0, 0), hidden |
 | Sprites | Every sprite hidden, at (0, 0) with tile 0 and attributes 0; sprites 8 by 8 |
 | Palettes | A color game: every color black. A DMG game: every shade selector the plain ramp. |
-| Audio | Every channel silent and panned to both sides; master volume 7 on each side; wave RAM zeros; no song |
+| Audio | Every channel silent and panned to both sides; master volume 7 on each side; wave RAM zeros; no music or sound effect |
 | Controls | Nothing held. An input still held reads as pressed on the first frame. |
 | Frames | `rc_FrameCount()` is 0 |
 | Save | Open ([section 17](#17-saves)) |
@@ -199,7 +199,7 @@ The game starts with the console in this state:
 `void bios_Again(void)`
 : A soft reset. From the next frame, the boot sequence runs again from the start, with the scheme in use
   selected, and then the hand-over: the console is reset, the save is reopened (changes not committed are
-  lost) and `rc_GameStart()` is called again. Call it from a frame function.
+  lost), and `rc_GameStart()` is called again. Call it from a frame function.
 
 ### The firmware's own functions
 
@@ -231,7 +231,7 @@ The console runs at exactly 60 frames each second. A frame has five steps:
 1. The controls are read ([section 14](#14-controls)).
 2. The frame function runs.
 3. The picture is composed from the display's state ([section 11](#11-the-picture)).
-4. The song advances by one frame ([section 13](#13-music)), and the frame's 735 stereo samples are generated.
+4. The music and the sound effects advance by one frame ([section 13](#13-music-and-sound-effects)), and the frame's 735 stereo samples are generated.
 5. The frame count and the system counter advance.
 
 `typedef void (*rc_FrameFn)(void *User)`
@@ -247,9 +247,9 @@ The console runs at exactly 60 frames each second. A frame has five steps:
   each frame.
 
 `void rc_Reset(void)`
-: Returns the display, the audio and the controls to the state the game starts in
-  ([section 4](#the-hand-over)), sets the frame count to 0 and clears the debug build's warnings. The frame
-  function, the save, the system counter and a DMG game's scheme colors are kept.
+: Returns the display, the audio, and the controls to the state the game starts in
+  ([section 4](#the-hand-over)), sets the frame count to 0, and clears the debug build's warnings. The frame
+  function, the save, the system counter, and a DMG game's scheme colors are kept.
 
 **Timing.** Frames are run by the browser's clock, at 60 a second whatever the display's refresh rate. A
 browser that falls behind runs up to four frames at once to catch up, and drops what remains. After a pause of
@@ -266,7 +266,7 @@ sized by them fit either kind of game. The `RC_DMG_` names hold the DMG values i
 | --- | --- | --- | --- |
 | `RC_SCREEN_WIDTH`, `RC_SCREEN_HEIGHT` | 160, 144 | | The picture, in pixels. 144 is also the number of lines. |
 | `RC_FRAME_RATE` | 60 | | Frames each second |
-| `RC_CHANNEL_MAX` | 31 | | The highest level of red, green or blue |
+| `RC_CHANNEL_MAX` | 31 | | The highest level of red, green, or blue |
 | `RC_TOTAL_COLORS` | 32768 | | Colors in all |
 | `RC_BG_PALETTES` † | 8 | 1 | Background palettes |
 | `RC_BG_PALETTE_COLORS` | 4 | | Colors in a background palette |
@@ -284,7 +284,7 @@ sized by them fit either kind of game. The `RC_DMG_` names hold the DMG values i
 | `RC_MAP_SIZE` | 32 | | A map's width and height, in tiles |
 | `RC_MAX_SPRITES` | 40 | | Sprites |
 | `RC_MAX_SPRITES_PER_LINE` | 10 | | Sprites drawn on one line |
-| `RC_AUDIO_CHANNELS` | 4 | | Audio channels |
+| `RC_AUDIO_CHANNELS` | 5 | | Audio channels |
 | `RC_AUDIO_RATE` | 44100 | | Samples each second |
 | `RC_AUDIO_FRAME_SAMPLES` | 735 | | Stereo samples each frame |
 | `RC_PERIOD_MAX` | 2047 | | The highest period |
@@ -293,8 +293,9 @@ sized by them fit either kind of game. The `RC_DMG_` names hold the DMG values i
 | `RC_PULSE_LENGTH_MAX`, `RC_NOISE_LENGTH_MAX` | 64 | | The longest length of a pulse or noise note |
 | `RC_WAVE_LENGTH_MAX` | 256 | | The longest length of a wave note |
 | `RC_SWEEP_PACE_MAX`, `RC_SWEEP_SHIFT_MAX` | 7, 7 | | The slowest sweep, and its largest shift |
-| `RC_NOISE_SHIFT_MAX`, `RC_NOISE_DIVISOR_MAX` | 15, 7 | | The noise channel's largest shift and divisor |
-| `RC_WAVE_SAMPLES`, `RC_WAVE_BYTES` | 32, 16 | | Wave RAM, in 4-bit samples and in bytes |
+| `RC_NOISE_SHIFT_MAX`, `RC_NOISE_DIVISOR_MAX` | 15, 7 | | A noise note's largest shift and divisor |
+| `RC_WAVE_SAMPLES`, `RC_WAVE_BYTES` | 32, 16 | | Channel 3's wave RAM, in 4-bit samples and in bytes |
+| `RC_WAVE24_SAMPLES`, `RC_WAVE24_BYTES` | 24, 12 | | The wave RAM of channel 4, and of channel 5 |
 | `RC_MASTER_MAX` | 7 | | The highest master volume |
 | `RC_BUTTON_COUNT` | 8 | | Inputs |
 | `RC_SAVE_SIZE_MIN`, `RC_SAVE_SIZE_MAX` | 4096, 131072 | | The smallest and largest save RAM, other than none |
@@ -309,14 +310,14 @@ sized by them fit either kind of game. The `RC_DMG_` names hold the DMG values i
 
 ## 7. Colors and palettes
 
-`rc_Color` is a 16-bit color: red in bits 0 to 4, green in bits 5 to 9 and blue in bits 10 to 14, each 0 to
+`rc_Color` is a 16-bit color: red in bits 0 to 4, green in bits 5 to 9, and blue in bits 10 to 14, each 0 to
 31. Bit 15 is ignored. On screen, each level is widened to eight bits, so 31 is full brightness.
 
 `RC_RGB(r, g, b)`
 : The color of the three levels, each taken from 0 to 31 by its low five bits.
 
 `RC_COLOR_R(c)`, `RC_COLOR_G(c)`, `RC_COLOR_B(c)`
-: The red, green and blue levels of a color.
+: The red, green, and blue levels of a color.
 
 A background palette holds 4 colors: color *n* for pixel value *n*. A sprite palette holds 3 colors, for pixel
 values 1 to 3; pixel value 0 of a sprite is transparent.
@@ -365,7 +366,7 @@ laid out one after another in the order given.
 
 `int rc_BanksSetup(const int *Sizes, int Count)`
 : Replaces the layout with `Count` banks, `Sizes[i]` tiles in bank `i`, and returns the number of banks.
-  Every tile is cleared to value 0, and every slot is unbound; maps, palettes and sprites are untouched. A
+  Every tile is cleared to value 0, and every slot is unbound; maps, palettes, and sprites are untouched. A
   negative size counts as 0. A bank that would pass the end of the video memory is cut short, and the banks
   after it have size 0. `Count` above the number of banks allowed counts as that number. `NULL`, or a `Count`
   of 0 or less, leaves no banks.
@@ -529,125 +530,163 @@ Each pixel of the picture is decided in this order:
 
 ## 12. Audio
 
-The console has four channels, mixed into stereo at 44,100 samples each second.
+The console has five channels, mixed into stereo at 44,100 samples each second.
 
 | Channel | Kind | Voice fields it reads |
 | --- | --- | --- |
-| `RC_CH1` | Pulse, with sweep | `Period`, `Length` (to 64), `Volume`, `EnvDir`, `EnvPace`, `Duty`, `SweepPace`, `SweepDir`, `SweepShift` |
-| `RC_CH2` | Pulse | `Period`, `Length` (to 64), `Volume`, `EnvDir`, `EnvPace`, `Duty` |
-| `RC_CH3` | Wave | `Period`, `Length` (to 256), `WaveLevel` |
-| `RC_CH4` | Noise | `Length` (to 64), `Volume`, `EnvDir`, `EnvPace`, `NoiseWidth`, `NoiseShift`, `NoiseDivisor` |
+| `RC_CH1`, `RC_CH2` | Pulse, with sweep | `Period`, `Length` (to 64), `Volume`, `EnvDir`, `EnvPace`, `Duty`, `SweepPace`, `SweepDir`, `SweepShift` |
+| `RC_CH3` | Wave, 32 samples | `Period`, `Length` (to 256), `WaveLevel` |
+| `RC_CH4`, `RC_CH5` | Wave, 24 samples, when `Noise` is 0 | `Noise`, `Period`, `Length` (to 256), `WaveLevel` |
+| | Noise, when `Noise` is 1 | `Noise`, `Length` (to 64), `Volume`, `EnvDir`, `EnvPace`, `NoiseWidth`, `NoiseShift`, `NoiseDivisor` |
 
 A note is described by an `rc_Voice`. A channel ignores the fields it does not read, and a value out of range
 is held to the nearest legal one.
 
 | Field | Values | Meaning |
 | --- | --- | --- |
-| `Period` | 0 to 2047 | The pitch. A pulse channel sounds 131072 / (2048 − `Period`) Hz, and the wave channel 65536 / (2048 − `Period`) Hz. |
+| `Period` | 0 to 2047 | The pitch. A pulse note sounds 131072 / (2048 − `Period`) Hz, a 32-sample wave 65536 / (2048 − `Period`) Hz, and a 24-sample wave 262144 / (3 × (2048 − `Period`)) Hz. |
 | `Length` | 0 to the channel's limit | How long the note sounds, in 1/256 of a second. 0 sounds until stopped. |
 | `Volume` | 0 to 15 | The starting volume |
 | `EnvDir` | `RC_ENV_DOWN`, `RC_ENV_UP` | Whether the envelope lowers or raises the volume |
 | `EnvPace` | 0 to 7 | Every `EnvPace` / 64 of a second, the volume moves one step, stopping at 0 or 15. 0 holds it. |
-| `Duty` | `RC_DUTY_12`, `RC_DUTY_25`, `RC_DUTY_50`, `RC_DUTY_75` | The part of each cycle that is high: 12.5, 25, 50 or 75 percent |
+| `Duty` | `RC_DUTY_12`, `RC_DUTY_25`, `RC_DUTY_50`, `RC_DUTY_75` | The part of each cycle that is high: 12.5, 25, 50, or 75 percent |
 | `SweepPace` | 0 to 7 | Every `SweepPace` / 128 of a second, the sweep moves the period. 0 turns the sweep off. |
 | `SweepDir` | `RC_SWEEP_UP`, `RC_SWEEP_DOWN` | Whether the sweep raises or lowers the period, and so the pitch |
 | `SweepShift` | 0 to 7 | Each sweep step moves the period by `Period >> SweepShift`. 0 turns the sweep off. |
-| `WaveLevel` | `RC_WAVE_MUTE`, `RC_WAVE_100`, `RC_WAVE_50`, `RC_WAVE_25` | The wave channel's volume: silent, full, half or a quarter |
+| `WaveLevel` | `RC_WAVE_MUTE`, `RC_WAVE_100`, `RC_WAVE_50`, `RC_WAVE_25` | A wave's volume: silent, full, half, or a quarter |
 | `NoiseWidth` | `RC_NOISE_15BIT`, `RC_NOISE_7BIT` | The noise generator's length. 7 bits repeats sooner, and sounds more like a tone. |
 | `NoiseShift` | 0 to 15 | With `NoiseDivisor`, the noise generator's rate: 262144 / (*d* × 2^`NoiseShift`) Hz, where *d* is `NoiseDivisor`, or ½ when it is 0. From 14 the generator stops, and the channel is silent. |
 | `NoiseDivisor` | 0 to 7 | See `NoiseShift` |
+| `Noise` | 0, 1 | The kind of note on channel 4 or 5: a wave or noise |
 
-For a pitch of *f* Hz, a pulse channel's period is 2048 − 131072 / *f*, and the wave channel's is
-2048 − 65536 / *f*. The same period sounds an octave lower on the wave channel.
+For a pitch of *f* Hz, a pulse note's period is 2048 − 131072 / *f*, a 32-sample wave's is 2048 − 65536 / *f*,
+and a 24-sample wave's is 2048 − 262144 / (3 × *f*). The same period sounds an octave lower on channel 3 than
+on a pulse channel, and a fourth higher on channel 4 or 5 than on channel 3.
 
 A note of length *L* sounds for exactly ⌈*L* × 44100 / 256⌉ samples. An upward sweep that would carry the
-period past 2047 stops the channel. The sweep tests this as the note starts, at each step and one step ahead,
+period past 2047 stops the channel. The sweep tests this as the note starts, at each step, and one step ahead,
 so a note may stop a step early.
 
 ### Functions
 
-`void rc_AudioPlay(int Channel, const rc_Voice *Voice)`
+`void rc_AudioNote(int Channel, const rc_Voice *Voice)`
 : Starts a note on a channel, replacing what it was playing. The note starts from the beginning of its
-  waveform, envelope, sweep and length; the channel's pan is kept. A pulse or noise note with `Volume` 0 and
+  waveform, envelope, sweep, and length; the channel's pan is kept. A pulse or noise note with `Volume` 0 and
   `EnvDir` `RC_ENV_DOWN` does not start, nor does a sweep that would overflow at once.
 
 `void rc_AudioStop(int Channel)`
 : Silences a channel.
 
 `void rc_AudioPeriod(int Channel, int Period)`
-: Changes the period of the note on channel 1, 2 or 3 without restarting it, for slides and vibrato. On
-  channel 1 the sweep continues from the new period. Channel 4 has no period.
+: Changes the period of a pulse or wave note without restarting it, for slides and vibrato. A sweep
+  continues from the new period. Noise has no period.
+
+`void rc_AudioVolume(int Channel, int Volume)`
+: Changes the volume of the note on a channel without restarting it: 0 to 15 for pulse and noise, an
+  `RC_WAVE_` level for a wave. An envelope carries on from the new volume.
+
+`void rc_AudioDuty(int Channel, int Duty)`
+: Changes the duty of the note on channel 1 or 2 without restarting it.
 
 `void rc_AudioPan(int Channel, int Pan)`
-: Sends a channel to `RC_PAN_OFF`, `RC_PAN_LEFT`, `RC_PAN_RIGHT` or `RC_PAN_BOTH`. The pan is kept from note
+: Sends a channel to `RC_PAN_OFF`, `RC_PAN_LEFT`, `RC_PAN_RIGHT`, or `RC_PAN_BOTH`. The pan is kept from note
   to note.
 
 `void rc_AudioMaster(int Left, int Right)`
 : Sets the volume of each side, 0 to 7. Level *n* is (*n* + 1) / 8 of full volume, so 0 is quiet but audible.
 
-`void rc_AudioWave(const uint8_t Wave[16])`
-: Copies 16 bytes into wave RAM: 32 samples of 4 bits, the high half of each byte first. The wave channel
-  reads wave RAM as it plays, so a change is heard at once.
+`void rc_AudioWave(int Channel, const uint8_t *Wave)`
+: Loads the wave RAM of channel 3, 4, or 5: 4-bit samples, the high half of each byte first. Channel 3 takes 16
+  bytes (32 samples), and channels 4 and 5 take 12 bytes (24 samples). Each has its own wave RAM, which keeps
+  its shape while channel 4 or 5 plays noise. A wave note reads it as it plays, so a change is heard at once.
 
 `bool rc_AudioActive(int Channel)`
-: True while a channel sounds. False once its length runs out, its sweep overflows or it is stopped, and for
+: True while a channel sounds. False once its length runs out, its sweep overflows, or it is stopped, and for
   a note that did not start.
 
 **The mix.** Each side adds the channels panned to it, scaled by its master volume. A filter takes out any
 constant level, so silence and steady levels settle at zero. Each channel's output is averaged over the time
-each sample covers, which keeps high pitches clean.
+each sample covers, which keeps high pitches clean. All five channels at full volume reach full scale.
 
 ---
 
-## 13. Music
+## 13. Music and sound effects
 
-A song is a table of events that the library plays itself, one frame of the song each frame. Each event is a
-call to an audio function.
+Music and sound effects are made of the same audio: a table of events, each a call to an audio function,
+which the library plays one frame at a time. How it is played makes the difference: `rc_MusicPlay()` repeats
+it until stopped, and `rc_SfxPlay()` plays it once, over the music.
 
 ```c
-typedef struct rc_MusicEvent {
-    uint32_t Frame;         /* the song's frame it plays on; events are sorted by it */
-    uint8_t  Channel;       /* RC_CH1 to RC_CH4 */
+typedef struct rc_AudioEvent {
+    uint32_t Frame;         /* the frame it plays on; events are sorted by it */
+    uint8_t  Channel;       /* RC_CH1 to RC_CH5 */
     uint8_t  Op;            /* what it does, below */
-    uint16_t Value;         /* for RC_MUSIC_PERIOD and RC_MUSIC_PAN */
-    const uint8_t *Wave;    /* for RC_MUSIC_WAVE: 16 bytes */
-    rc_Voice Voice;         /* for RC_MUSIC_PLAY */
-} rc_MusicEvent;
+    uint16_t Value;         /* for RC_AUDIO_PERIOD, PAN, VOLUME, and DUTY */
+    const uint8_t *Wave;    /* for RC_AUDIO_WAVE */
+    rc_Voice Voice;         /* for RC_AUDIO_NOTE */
+} rc_AudioEvent;
 
-struct rc_Music {
-    const rc_MusicEvent *Events;
+struct rc_Audio {
+    const rc_AudioEvent *Events;
     uint32_t EventCount;
-    uint32_t FrameCount;    /* the song's length in frames */
-    int32_t  LoopFrame;     /* the frame it returns to at the end, or RC_MUSIC_NO_LOOP */
+    uint32_t FrameCount;    /* the length in frames */
 };
 ```
 
 | `Op` | Calls |
 | --- | --- |
-| `RC_MUSIC_PLAY` | `rc_AudioPlay(Channel, &Voice)` |
-| `RC_MUSIC_STOP` | `rc_AudioStop(Channel)` |
-| `RC_MUSIC_PERIOD` | `rc_AudioPeriod(Channel, Value)` |
-| `RC_MUSIC_PAN` | `rc_AudioPan(Channel, Value)` |
-| `RC_MUSIC_WAVE` | `rc_AudioWave(Wave)`; `Channel` is ignored |
+| `RC_AUDIO_NOTE` | `rc_AudioNote(Channel, &Voice)` |
+| `RC_AUDIO_STOP` | `rc_AudioStop(Channel)` |
+| `RC_AUDIO_PERIOD` | `rc_AudioPeriod(Channel, Value)` |
+| `RC_AUDIO_PAN` | `rc_AudioPan(Channel, Value)` |
+| `RC_AUDIO_WAVE` | `rc_AudioWave(Channel, Wave)` |
+| `RC_AUDIO_VOLUME` | `rc_AudioVolume(Channel, Value)` |
+| `RC_AUDIO_DUTY` | `rc_AudioDuty(Channel, Value)` |
 
-**Playing.** Each frame, before the audio is generated, the events of the song's current frame are played in
-the table's order, and the song moves on a frame. At its end, a song with a `LoopFrame` from 0 to
-`FrameCount` − 1 returns to that frame and plays on from there, events of that frame included. Any other
-`LoopFrame`, such as `RC_MUSIC_NO_LOOP`, ends the song. An event at or past `FrameCount` never plays.
+**Playing.** Each frame, before the audio is generated, the events of the current frame are played in the
+table's order, and the audio moves on a frame. An event at or past `FrameCount` never plays.
 
-`void rc_MusicPlay(const rc_Music *Music)`
-: Stops any song and starts this one at its frame 0, whose events sound in the frame that called it. A song
-  that is `NULL`, has a `FrameCount` of 0, or has events but `NULL` for `Events` is not started.
+### Music
+
+`void rc_MusicPlay(const rc_Audio *Audio, int32_t LoopFrame)`
+: Stops any music and starts this at its frame 0, whose events sound in the frame that called it. At its end
+  it returns to `LoopFrame` and plays on from there, events of that frame included: 0 repeats all of it, and a
+  later frame plays what comes before only once. `RC_MUSIC_NO_LOOP` (-1) plays it once, as does any other
+  value outside 0 to `FrameCount` − 1. Audio that is `NULL`, has a `FrameCount` of 0, or has events but
+  `NULL` for `Events` is not started.
 
 `void rc_MusicStop(void)`
-: Stops the song, silencing each channel it has played on.
+: Stops the music, silencing each channel it has played on.
 
 `bool rc_MusicPlaying(void)`
-: True while a song plays.
+: True while music plays.
 
-**Sound effects** are notes the game plays itself, with `rc_AudioPlay()`. They share the four channels with
-the song, which has no priority over them: an effect on a channel the song uses lasts until the song's next
-event on that channel. A song that stops or ends silences the channels it has used, effects on them included.
+### Sound effects
+
+A sound effect is a sound played each time something happens: a single note, or a short sequence of notes.
+`rc_SfxPlay()` plays it once, over the music. It holds every channel its events name, from the call until its
+`FrameCount` frames have played.
+
+Meanwhile the music, and notes from `rc_AudioNote()`, carry on unheard on those channels, and are heard again,
+as far along as they have got, when the effect gives them back. The effect has its own wave RAM, which starts
+as a copy of the game's, and its pan starts as the channel's. The audio functions act on the game's side of a
+borrowed channel; `rc_AudioActive()` and `rc_DebugChannel()` report what is heard.
+
+A new effect takes the channels it needs from effects already playing, and one left with none ends.
+
+`void rc_SfxPlay(const rc_Audio *Audio)`
+: Starts a sound effect, whose frame 0 sounds in the frame that called it. Audio that is `NULL`, has a
+  `FrameCount` of 0, names no channel, or has events but `NULL` for `Events` is not started.
+
+`void rc_SfxStop(void)`
+: Ends every sound effect.
+
+`bool rc_SfxPlaying(void)`
+: True while a sound effect holds a channel.
+
+**Direct notes.** A note started with `rc_AudioNote()` shares its channel with the music on equal terms: it
+lasts until the music's next event there, and music that stops or ends silences it. A sound effect, even of
+one note, is played with `rc_SfxPlay()`, which holds the channel.
 
 ---
 
@@ -746,8 +785,8 @@ header makes the game a DMG game.
 | Limits | The DMG values ([section 6](#6-limits)) |
 | Slots | One slot in each group: slot 1 cannot be bound, and `RC_MAP_SLOT1` and `RC_SPRITE_SLOT1` are dropped |
 | Map cells | Attributes are dropped as cells are written: every cell uses palette 0 and slot 0, with no flips or priority |
-| Sprites | Attributes keep the flips, `RC_SPRITE_BEHIND` and bit 0 of the palette, which picks sprite palette 0 or 1 |
-| Colors | `rc_BgPalette()`, `rc_SpritePalette()` and `rc_PaletteLoad()` do nothing |
+| Sprites | Attributes keep the flips, `RC_SPRITE_BEHIND`, and bit 0 of the palette, which picks sprite palette 0 or 1 |
+| Colors | `rc_BgPalette()`, `rc_SpritePalette()`, and `rc_PaletteLoad()` do nothing |
 
 ### Shades
 
@@ -764,9 +803,9 @@ A shade out of range is held to 0 or 3. After a reset, every selector is the pla
 shade *n*. Outside a DMG game, both functions do nothing. Rewriting the selectors is how a DMG game fades or
 flashes.
 
-The background, sprite palette 0 and sprite palette 1 each have their own four colors, which the firmware sets
+The background, sprite palette 0, and sprite palette 1 each have their own four colors, which the firmware sets
 from the scheme in use. A game without schemes is shown in the DMG's own greens, shade 0 to 3: `9BBC0F`,
-`8BAC0F`, `306230` and `0F380F`.
+`8BAC0F`, `306230`, and `0F380F`.
 
 ---
 
@@ -831,7 +870,7 @@ When nothing was read, the working copy is empty: save RAM zeros and no metadata
   cannot be read. With `Out` `NULL` or `Size` 0, it returns the length alone. It reads what is stored, so this
   game's changes since its last commit are not seen.
 
-An entry's name is 1 to 31 characters of `a` to `z`, `0` to `9`, `_` and `-`. Its value is any bytes, empty
+An entry's name is 1 to 31 characters of `a` to `z`, `0` to `9`, `_`, and `-`. Its value is any bytes, empty
 included.
 
 ### The console's entries
@@ -881,10 +920,10 @@ included, with `-DRC_DEBUG`, and rebuild every file when changing between builds
 both builds: it is never built with `RC_DEBUG`.
 
 **Checks.** Calls to the library's functions are checked before they run, for indexes and values out of range,
-`NULL` data, banks larger than the video memory, tiles and maps that do not fit, music events out of order and
-a loop frame outside the song, button masks with bits outside the eight inputs, DMG functions in a color game,
-color functions in a DMG game, and attributes a DMG game drops. A check that fails prints a warning to the
-browser's console with the file and line of the call:
+`NULL` data, banks larger than the video memory, tiles and maps that do not fit, music and sound effect events
+out of order, wave events on a pulse channel, a loop frame outside the music, button masks with bits outside
+the eight inputs, DMG functions in a color game, color functions in a DMG game, and attributes a DMG game
+drops. A check that fails prints a warning to the browser's console with the file and line of the call:
 
 ```
 [rc] game.c:42: sprite 40 is outside 0..39
@@ -901,12 +940,12 @@ The call then runs as it would in a release build. Each warning is printed once 
 ```
 
 **The panel.** A panel at the top-left of the page shows the frame count, the banks, tiles, sprites, busiest
-line, dropped sprites, colors and warnings, each channel's frequency, volume and pan, and the inputs held. It
+line, dropped sprites, colors, and warnings, each channel's frequency, volume, and pan, and the inputs held. It
 is shown from the start.
 
 ### Functions
 
-The reports on sprites, lines, colors and pixels describe the picture last composed: called during a frame,
+The reports on sprites, lines, colors, and pixels describe the picture last composed: called during a frame,
 they describe the frame before.
 
 `void rc_DebugUsage(rc_Usage *Out)`
@@ -954,20 +993,21 @@ typedef struct rc_LineInfo {
 typedef struct rc_ChannelInfo {
     bool  Active;
     int   Period;               /* the period now, after any sweep */
-    float FrequencyHz;          /* the pitch, or the noise generator's rate on channel 4 */
-    int   Volume;               /* the envelope's volume now: channels 1, 2 and 4 */
+    float FrequencyHz;          /* the pitch, or a noise note's rate */
+    int   Volume;               /* the envelope's volume now: pulse and noise */
     int   Duty;                 /* channels 1 and 2 */
     int   EnvDir;
     int   EnvPace;
     int   LengthLeft;           /* 1/256 s left; 0 for no length */
     int   Pan;
-    int   SweepPace;            /* channel 1 */
-    int   SweepDir;             /* channel 1 */
-    int   SweepShift;           /* channel 1 */
-    int   WaveLevel;            /* channel 3 */
-    int   NoiseWidth;           /* channel 4 */
-    int   NoiseShift;           /* channel 4 */
-    int   NoiseDivisor;         /* channel 4 */
+    int   SweepPace;            /* channels 1 and 2 */
+    int   SweepDir;             /* channels 1 and 2 */
+    int   SweepShift;           /* channels 1 and 2 */
+    int   WaveLevel;            /* wave notes */
+    bool  Noise;                /* channel 4 or 5 playing noise */
+    int   NoiseWidth;           /* noise notes */
+    int   NoiseShift;           /* noise notes */
+    int   NoiseDivisor;         /* noise notes */
 } rc_ChannelInfo;
 ```
 
@@ -1017,9 +1057,9 @@ Run `make` at the root of the repository. The paths in this section are relative
 | `make`, `make release` | Builds raylib if needed, then the library, and puts the package together in `rcsdk-v1.0.0/` |
 | `make rcsdk` | Builds the library alone, as `build/librc.a` |
 | `make raylib` | Builds raylib for the web, as `lib/raylib/libraylib.web.a`, with its header in `inc/raylib/` |
-| `make dist` | Packs the package as `rcsdk-v1.0.0.tar`, `rcsdk-v1.0.0.tar.gz` and `rcsdk-v1.0.0.tar.lz` |
+| `make dist` | Packs the package as `rcsdk-v1.0.0.tar`, `rcsdk-v1.0.0.tar.gz`, and `rcsdk-v1.0.0.tar.lz` |
 | `make clean` | Removes `build/` and the package, keeping raylib |
-| `make distclean` | Removes everything built or fetched: also `lib/`, `inc/raylib/`, `vendor/` and the packs |
+| `make distclean` | Removes everything built or fetched: also `lib/`, `inc/raylib/`, `vendor/`, and the packs |
 
 raylib is built only when `lib/raylib/libraylib.web.a` is missing, from its source in `vendor/raylib/`. When
 that is missing too, raylib 6.0 is fetched from GitHub with `git`. The library is compiled with
@@ -1056,5 +1096,5 @@ rcsdk-v1.0.0/
 | `inc/rc_dev.h` | The library's header |
 | `src/` | The library's source: `core.c`, `display.c`, `dmg.c`, `audio.c`, `input.c`, `clock.c`, `save.c`, and `platform.c`, the one file that uses raylib and the browser; `internal.h` is shared between them |
 | `bios/` | The firmware: `bios.c` and `bios.h` |
-| `README.md`, `USAGE.md`, `GUIDE.md`, `LICENSE` | The introduction, this reference, the guide and the license |
+| `README.md`, `USAGE.md`, `GUIDE.md`, `LICENSE` | The introduction, this reference, the guide, and the license |
 | `build/`, `lib/`, `inc/raylib/`, `vendor/`, `rcsdk-v1.0.0/` | Built and fetched files, which git ignores |

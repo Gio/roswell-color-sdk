@@ -154,7 +154,7 @@ void rc__DbgWarn(const char *File, int Line, const char *Fmt, ...)
     printf("[rc] %s:%d: %s\n", File, Line, Text);
 }
 
-static const char *const CHANNEL_NAMES[RC_AUDIO_CHANNELS] = { "CH1 pulse+", "CH2 pulse ", "CH3 wave  ", "CH4 noise " };
+static const char *const CHANNEL_NAMES[RC_AUDIO_CHANNELS] = { "CH1 pulse+", "CH2 pulse+", "CH3 wave  ", "CH4 wave24", "CH5 wave24" };
 static const char *const PAN_NAMES[4] = { "off", "L", "R", "LR" };
 
 static int InputText(char *Out, int Size, uint8_t Held)
@@ -194,12 +194,14 @@ static int WriteReport(char *Out, int Size)
     ADD("warnings %4u\n", (unsigned)u.Warnings);
     for (Ch = 0; Ch < RC_AUDIO_CHANNELS; Ch++) {
         rc_ChannelInfo c;
+        const char *Name = CHANNEL_NAMES[Ch];
         rc__DbgChannel(Ch, &c);
+        if (c.Noise) Name = Ch == RC_CH4 ? "CH4 noise " : "CH5 noise ";
         if (c.Active)
-            ADD("%s %6.0f Hz v%-2d %s\n", CHANNEL_NAMES[Ch], (double)c.FrequencyHz,
-                Ch == RC_CH3 ? c.WaveLevel : c.Volume, PAN_NAMES[c.Pan]);
+            ADD("%s %6.0f Hz v%-2d %s\n", Name, (double)c.FrequencyHz,
+                Ch >= RC_CH3 && !c.Noise ? c.WaveLevel : c.Volume, PAN_NAMES[c.Pan]);
         else
-            ADD("%s --\n", CHANNEL_NAMES[Ch]);
+            ADD("%s --\n", Name);
     }
     ADD("input %s\n", Buttons);
 #undef ADD

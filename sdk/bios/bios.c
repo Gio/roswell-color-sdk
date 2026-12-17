@@ -144,7 +144,7 @@ static bool Step(void)
 #if SCHEME_COUNT > 1
     Picking = rc_Held(RC_BTN_A) && rc_Held(RC_BTN_B) && rc_Held(RC_BTN_C);
     if (Picking) {
-        int d = rc_Pressed(RC_BTN_DOWN) ? 1 : rc_Pressed(RC_BTN_UP) ? -1 : 0;
+        int d = rc_Pressed(RC_BTN_UP) ? 1 : rc_Pressed(RC_BTN_DOWN) ? -1 : 0;
         if (d) {
             Scheme = (Scheme + d + SCHEME_COUNT) % SCHEME_COUNT;
             Apply(Scheme);
