@@ -2,9 +2,9 @@
  * the Roswell Pod's. See README.md.
  *
  * The port sends and receives at 8,192 baud, the processor clock / 128. A byte
- * on the line is 10 bits (a start bit, 8 data bits and a stop bit), so the line
- * carries 819.2 bytes a second, 13.65 a frame. Each direction has a 16-byte
- * buffer, first in, first out.
+ * on the line is 10 bits (a start bit, 8 data bits, and a stop bit), so the
+ * line carries 819.2 bytes a second, 13.65 a frame. Each direction has a
+ * 16-byte buffer, first in, first out.
  *
  * The line runs in game time. At the start of a frame it moves up to one frame's
  * worth of the bytes that have arrived into the receive buffer, and at the end of

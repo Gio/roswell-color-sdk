@@ -1,6 +1,6 @@
 # Pod Link Cable library: guide
 
-This guide shows, by example, how to write, build and run a linked game with the Pod Link Cable library. It
+This guide shows, by example, how to write, build, and run a linked game with the Pod Link Cable library. It
 assumes a game written with the Roswell Color SDK, whose own guide comes first. Every function, setting and
 rule it uses is described in full in the reference, [`USAGE.md`](USAGE.md).
 
