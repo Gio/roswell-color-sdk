@@ -325,7 +325,7 @@ def fmt(v, ind=0):
 
 
 def dumps(v):
-    """Compact UTF-8 JSON, with DEL, the C1 controls, no-break space and soft hyphen as \\uNNNN."""
+    """Compact UTF-8 JSON, with DEL, the C1 controls, no-break space, and soft hyphen as \\uNNNN."""
     return re.sub('[\x7f-\xa0\xad]', lambda m: '\\u%04x' % ord(m.group()),
                   json.dumps(v, separators=(',', ':'), ensure_ascii=False))
 
@@ -683,7 +683,7 @@ def read_thing(path):
         raise ValueError('is not a JSON object')
     kind = thing_kind(path, d)
     if kind is None:
-        raise ValueError('is not a palette, font, tile set, sprite, metatile or scene')
+        raise ValueError('is not a palette, font, tile set, sprite, metatile, or scene')
     missing = [k for k in REQUIRED[kind] if k not in d]
     if missing:
         raise ValueError('looks like a %s, but has no %s' % (KIND_NAMES[kind], ', '.join(missing)))
@@ -829,7 +829,7 @@ def import_report(added, reused, left, problems):
 
 # ================================================================ checks
 def tile_limit(proj, what):
-    """How many tiles a 'set', 'font' or 'scene' may hold."""
+    """How many tiles a 'set', 'font', or 'scene' may hold."""
     if proj.dmg:
         return DMG_SLOT_TILES
     return {'set': max(MAX_SPRITE_TILES, MAX_BG_TILES), 'font': FONT_MAX_TILES, 'scene': MAX_SCENE_TILES}[what]
@@ -902,18 +902,18 @@ def check(proj):
         if not (isinstance(tile, int) and 0 <= tile < count):
             err('%s: tile %r is not in its tile set (0..%d)' % (where, tile, count - 1))
         if not (isinstance(attr, int) and 0 <= attr <= 255) or attr & (SLOT1 | 0x10):
-            err('%s: attr %r: only the palette (0..7), 0x20 flip X, 0x40 flip Y and 0x80 are allowed' % (where, attr))
+            err('%s: attr %r: only the palette (0..7), 0x20 flip X, 0x40 flip Y, and 0x80 are allowed' % (where, attr))
         elif proj.dmg and sprite and attr & ~DMG_SPRITE_ATTR:
-            err('%s: attr %s: a DMG sprite keeps palette 0 or 1, 0x20 flip X, 0x40 flip Y and 0x80 behind'
+            err('%s: attr %s: a DMG sprite keeps palette 0 or 1, 0x20 flip X, 0x40 flip Y, and 0x80 behind'
                 % (where, hx(attr)))
         elif proj.dmg and not sprite and attr:
-            err('%s: attr %s: a DMG cell is the tile alone, with no palette, flip or priority' % (where, hx(attr)))
+            err('%s: attr %s: a DMG cell is the tile alone, with no palette, flip, or priority' % (where, hx(attr)))
 
     def names_ok(where, names):
         seen = {}
         for n in names:
             if not isinstance(n, str) or not NAME_RE.match(n):
-                err('%s: name %r must be letters, digits and _ and start with a letter' % (where, n))
+                err('%s: name %r must be letters, digits, and _, and start with a letter' % (where, n))
             elif name_key(n) in seen:
                 err('%s: %s and %s are the same name once underscores and case are dropped'
                     % (where, seen[name_key(n)], n))
@@ -1291,11 +1291,11 @@ KEYS = """Everywhere
   Ctrl+S  save                  Ctrl+E  export C (to the folder File > Export folder sets)
   Ctrl+Z  undo                  Ctrl+Y  redo
   0 1 2 3  pick the left-click color
-  The New menu makes a palette, font, tile set, sprite, metatile, tile or scene; Save writes it.
+  The New menu makes a palette, font, tile set, sprite, metatile, tile, or scene; Save writes it.
 
 Getting around
   the list on the left  up / down walk it, right / left fold a group open and shut, Delete removes
-                        the font, tile set, sprite, metatile or scene it highlights (click it first,
+                        the font, tile set, sprite, metatile, or scene it highlights (click it first,
                         so that the keys go to the list)
   the Palettes list     up / down walk it, Home / End jump to its ends, Delete removes the palette
   anywhere else         up / down and Page Up / Page Down scroll the open list, Home / End jump to
@@ -1821,8 +1821,8 @@ class GlyphPixels(PixelEditor):
 
 
 class TilePanel(ttk.Frame):
-    """A tile set: the sheet, what the selected tile is used by, tile operations and the pixel editor.
-    The host editor provides tile_colors(), tile_selected(i), pixels_changed(t), tiles_changed() and
+    """A tile set: the sheet, what the selected tile is used by, tile operations, and the pixel editor.
+    The host editor provides tile_colors(), tile_selected(i), pixels_changed(t), tiles_changed(), and
     recolor()."""
 
     def __init__(self, master, app, host, owner, kind, palette_doc, cols=16, zoom=3, rows=8, side='bottom',
@@ -2075,7 +2075,7 @@ class ItemOps:
     def rename(self, i, v, extra=()):
         v = v.strip()
         if not NAME_RE.match(v):
-            return 'A name is letters, digits and _, and starts with a letter.'
+            return 'A name is letters, digits, and _, and starts with a letter.'
         if any(name_key(x[self.key]) == name_key(v) for j, x in enumerate(self.items) if j != i):
             return 'Another %s already has that name, or the same without underscores and case.' % self.what
         if self.valid(v):
@@ -2288,7 +2288,7 @@ class PaletteEditor(Editor):
         self.select(int(self.lcv.canvasy(e.y)) // self.rh)
 
     def on_key(self, e):
-        """Up / Down, Home / End and Delete on the list."""
+        """Up / Down, Home / End, and Delete on the list."""
         if e.keysym in ('Up', 'Down'):
             self.select(self.i + (-1 if e.keysym == 'Up' else 1))
         elif e.keysym == 'Home':
@@ -2405,7 +2405,7 @@ class PaletteEditor(Editor):
     def rename(self, v):
         v, proj = v.strip(), self.app.proj
         if not NAME_RE.match(v):
-            return 'A name is letters, digits and _, and starts with a letter.'
+            return 'A name is letters, digits, and _, and starts with a letter.'
         if any(name_key(p['name']) == name_key(v) for k, p in enumerate(proj.palettes) if k != self.i):
             return 'Another palette already has that name, or the same without underscores and case.'
         old = self.pal()['name']
@@ -2697,7 +2697,7 @@ class SchemeEditor(Editor):
             return 'The editor holds this scheme, the same in every project. Duplicate it to make your own.'
         v, proj = v.strip(), self.app.proj
         if not NAME_RE.match(v):
-            return 'A name is letters, digits and _, and starts with a letter.'
+            return 'A name is letters, digits, and _, and starts with a letter.'
         if name_key(scheme_symbol(v)) in TAKEN_SCHEME_KEYS:
             return 'The export already uses %s, or that without underscores. Pick another name.' % scheme_symbol(v)
         if any(name_key(x['name']) == name_key(v) for k, x in enumerate(proj.schemes) if k != self.i - self.n_locked):
@@ -4483,7 +4483,7 @@ class App:
         elif what == 'tile':
             panel = getattr(self.editor, 'panel', None)
             if panel is None or not panel.ops:
-                messagebox.showinfo('New tile', 'Open a tile set, scene, sprite or metatile first. (A font\'s tiles '
+                messagebox.showinfo('New tile', 'Open a tile set, scene, sprite, or metatile first. (A font\'s tiles '
                                     'follow its characters: add a character to its Characters list.)')
                 return
             panel.op_new()
@@ -4605,7 +4605,7 @@ class App:
     def import_files(self):
         """File > Import files."""
         paths = filedialog.askopenfilenames(
-            parent=self.root, title='Import palettes, fonts, tile sets, sprites, metatiles or scenes',
+            parent=self.root, title='Import palettes, fonts, tile sets, sprites, metatiles, or scenes',
             filetypes=[('Art JSON', '*.json'), ('All files', '*.*')], initialdir=str(self.assets.parent))
         if paths:
             self.import_from(paths)
