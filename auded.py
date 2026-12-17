@@ -126,7 +126,7 @@ def fmt(v, ind=0):
 
 
 def dumps(v):
-    """Compact UTF-8 JSON, with DEL, the C1 controls, no-break space and soft hyphen as \\uNNNN."""
+    """Compact UTF-8 JSON, with DEL, the C1 controls, no-break space, and soft hyphen as \\uNNNN."""
     return re.sub('[\x7f-\xa0\xad]', lambda m: '\\u%04x' % ord(m.group()),
                   json.dumps(v, separators=(',', ':'), ensure_ascii=False))
 
@@ -165,7 +165,7 @@ TONE_TOP = {'pulse': 131072.0, 'wave': 65536.0, 'wave24': 262144.0 / 3}   # Hz i
 
 
 def tone_period(n, kind):
-    """The rc_Voice period that plays note n as a pulse, 32-sample wave or 24-sample wave note."""
+    """The rc_Voice period that plays note n as a pulse, 32-sample wave, or 24-sample wave note."""
     return max(0, min(2047, int(round(2048 - TONE_TOP[kind] / note_hz(n)))))
 
 
@@ -182,7 +182,7 @@ def noise_setting(n):
 
 # ================================================================ cells
 def parse_cell(text):
-    """A cell's text -> None (empty), ('off',), ('note', n, inst or None, vol or None) or ('slide', n).
+    """A cell's text -> None (empty), ('off',), ('note', n, inst or None, vol or None), or ('slide', n).
     Raises ValueError with the reason when it is not a cell."""
     t = text.split()
     if not t:
@@ -231,7 +231,7 @@ def cell_or_none(text):
 
 # ================================================================ waves and instruments
 def wave_shape(name, n=32):
-    """The samples of shape name (sine, triangle, saw or square) for a wave of n samples."""
+    """The samples of shape name (sine, triangle, saw, or square) for a wave of n samples."""
     h = n // 2
     if name == 'sine':
         return [round(7.5 + 7.5 * math.sin(2 * math.pi * (i + 0.5) / n)) for i in range(n)]
@@ -314,10 +314,10 @@ def change_type(inst, kind, wave=''):
 
 
 # ================================================================ steps: an instrument changing during a note
-# An instrument may have volume, duty and pitch steps, each saved as "<what>_steps":
+# An instrument may have volume, duty, and pitch steps, each saved as "<what>_steps":
 #     {"values": [...], "every": frames a step, "loop": index the steps go back to after the last, or null}
 # Step 0 is the note's start; step i comes i * every frames later. Without a loop the last value holds.
-# Volume is 0..15 (on a wave note, the wave level a cell volume would choose), duty 12, 25, 50 or 75 (pulse
+# Volume is 0..15 (on a wave note, the wave level a cell volume would choose), duty 12, 25, 50, or 75 (pulse
 # only), and pitch semitones above the note, fractions allowed (pulse and wave only: noise has no period).
 STEP_KINDS = ('volume', 'duty', 'pitch')
 STEP_TYPES = {'volume': ('pulse', 'wave', 'noise'), 'duty': ('pulse',), 'pitch': ('pulse', 'wave')}
@@ -386,7 +386,7 @@ def parse_steps(text, what):
             v = round(v, 2)
             vals.append(int(v) if v == int(v) else v)
         elif v != int(v) or (what == 'volume' and not 0 <= v <= 15) or (what == 'duty' and v not in DUTIES):
-            raise ValueError('a volume step is 0..15' if what == 'volume' else 'a duty step is 12, 25, 50 or 75')
+            raise ValueError('a volume step is 0..15' if what == 'volume' else 'a duty step is 12, 25, 50, or 75')
         else:
             vals.append(int(v))
     if not vals:
@@ -411,7 +411,7 @@ def wave_level_of(vol):
 
 
 def note_kind(proj, inst):
-    """What inst's notes sound as: 'pulse', 'noise', 'wave' (32 samples) or 'wave24' (24 samples).
+    """What inst's notes sound as: 'pulse', 'noise', 'wave' (32 samples), or 'wave24' (24 samples).
     A wave instrument whose wave is missing or of neither length is 'wave'."""
     if inst['type'] != 'wave':
         return inst['type']
@@ -422,7 +422,7 @@ def note_kind(proj, inst):
 def channel_names(chs):
     """(0, 1) -> 'CH1 and CH2'."""
     names = [CHANNELS[c] for c in chs]
-    return ' and '.join(names) if len(names) < 3 else ', '.join(names[:-1]) + ' and ' + names[-1]
+    return ' and '.join(names) if len(names) < 3 else ', '.join(names[:-1]) + ', and ' + names[-1]
 
 
 def voice(inst, kind, n, vol, ch, wave_ok=True):
@@ -614,7 +614,7 @@ def row_frame(r, speed):
 
 def tune_events(proj, tune, problems=None):
     """(events, frame_count, loop_frame) of a song or sound effect. An event is a dict: frame, ch,
-    op ('play', 'stop', 'period', 'wave', 'volume' or 'duty') and voice / value / wave; a volume event
+    op ('play', 'stop', 'period', 'wave', 'volume', or 'duty') and voice / value / wave; a volume event
     has wave_level, true when its value is an RC_WAVE_ level. Cells that cannot play are
     left out, and added to problems, when given, as (row, channel, why)."""
     speed, rows = tune['speed'], tune['rows']
@@ -768,7 +768,7 @@ def check(proj):
         for x in items:
             n = x.get('name', '')
             if not NAME_RE.match(n):
-                bad.append('%s %r: a name is letters, digits and _, and starts with a letter' % (kind, n))
+                bad.append('%s %r: a name is letters, digits, and _, and starts with a letter' % (kind, n))
             elif name_key(n) in seen:
                 bad.append('%ss %s and %s are the same name once underscores and case are dropped'
                            % (kind, seen[name_key(n)], n))
@@ -781,7 +781,7 @@ def check(proj):
     for i in proj.instruments:
         n, kind = i['name'], i['type']
         if kind not in TYPES:
-            bad.append('instrument %s: type is pulse, wave or noise' % n)
+            bad.append('instrument %s: type is pulse, wave, or noise' % n)
             continue
 
         def rng(k, lo, hi):
@@ -796,14 +796,14 @@ def check(proj):
                 bad.append('instrument %s: env_dir is down or up' % n)
         if kind == 'pulse':
             if i['duty'] not in DUTIES:
-                bad.append('instrument %s: duty is 12, 25, 50 or 75' % n)
+                bad.append('instrument %s: duty is 12, 25, 50, or 75' % n)
             rng('sweep_pace', 0, 7)
             rng('sweep_shift', 0, 7)
             if i['sweep_dir'] not in ('down', 'up'):
                 bad.append('instrument %s: sweep_dir is down or up' % n)
         if kind == 'wave':
             if i['level'] not in LEVELS:
-                bad.append('instrument %s: level is 100, 50, 25 or 0' % n)
+                bad.append('instrument %s: level is 100, 50, 25, or 0' % n)
             if proj.wave(i['wave']) is None:
                 bad.append('instrument %s: there is no wave %r' % (n, i['wave']))
         if kind == 'noise' and i['width'] not in (15, 7):
@@ -824,7 +824,7 @@ def check(proj):
             every = s.get('every', 1) if isinstance(s, dict) else None
             if not ok:
                 bad.append('instrument %s: %s_steps are 1..%d values (%s), and a loop that is one of their '
-                           'indexes, or null' % (n, what, MAX_STEPS, {'volume': '0..15', 'duty': '12, 25, 50 or 75',
+                           'indexes, or null' % (n, what, MAX_STEPS, {'volume': '0..15', 'duty': '12, 25, 50, or 75',
                                                                      'pitch': '-%d..%d' % (MAX_PITCH_STEP, MAX_PITCH_STEP)}[what]))
             elif not isinstance(every, int) or isinstance(every, bool) or not 1 <= every <= MAX_SPEED:
                 bad.append('instrument %s: %s_steps every is 1..%d frames' % (n, what, MAX_SPEED))
@@ -1012,7 +1012,7 @@ def export(proj, out=None, inc=None):
     written = [n for n, text in files.items() if write_text(out / n, text)]
     if write_text(inc / 'audio.h', header):
         written.append(rel_path(inc / 'audio.h', out))
-    # remove what this tool wrote in earlier layouts (also in music/, sounds/ and waves/),
+    # remove what this tool wrote in earlier layouts (also in music/, sounds/, and waves/),
     # and those folders when left empty
     removed, keep = [], (inc / 'audio.h').resolve()
     for sub in ('', MUSIC_DIR, SOUNDS_DIR, WAVES_DIR):
@@ -1061,7 +1061,7 @@ class Chan:
     def __init__(self, n):
         self.n, self.on, self.level = n, False, 0.0
         self.wave = None        # the channel's wave RAM (CH3, CH4, CH5): 32 or 24 samples
-        self.kind = None        # what the note playing is: 'pulse', 'wave', 'wave24' or 'noise'
+        self.kind = None        # what the note playing is: 'pulse', 'wave', 'wave24', or 'noise'
 
     def play(self, s, v):
         self.on, self.start, self.v = True, s, v
@@ -1095,7 +1095,7 @@ class Chan:
         return TONE_TOP[self.kind] / (2048 - self.period)
 
     def timer(self, s):
-        """Runs the envelope, sweep and length steps due at sample s."""
+        """Runs the envelope, sweep, and length steps due at sample s."""
         v = self.v
         if self.len_end is not None and s >= self.len_end:
             self.on = False
@@ -1376,7 +1376,7 @@ def describe_instrument(inst, proj):
 
 # ================================================================ playing audio
 class Player:
-    """Plays samples through a .wav file: winsound on Windows, afplay on macOS, else aplay, paplay
+    """Plays samples through a .wav file: winsound on Windows, afplay on macOS, else aplay, paplay,
     or ffplay."""
 
     def __init__(self):
@@ -1454,12 +1454,12 @@ KEYS = """Everywhere
 
 The list on the left
   Up / Down walk it, Right / Left fold a group open and shut, Delete removes the song, sound effect,
-  instrument or wave it highlights (click it first, so that the keys go to the list)
+  instrument, or wave it highlights (click it first, so that the keys go to the list)
 
 A song or sound effect (the grid of rows: CH1 and CH2 pulse with sweep, CH3 wave, CH4 and CH5 wave or noise)
   Arrows, Page Up/Down, Home/End   move     Tab / Shift+Tab   next / previous channel
   Shift + moving, or drag          select   Escape            drop the selection   Ctrl+A select all
-  A cell has 3 parts: the note, the instrument and the volume. Left/Right steps through them.
+  A cell has 3 parts: the note, the instrument, and the volume. Left/Right steps through them.
 
   On the note:  the keyboard is a piano, two octaves:
       lower octave   Z S X D C V G B H N J M  (C C# D D# E F F# G G# A A# B), then , L .
@@ -1661,7 +1661,7 @@ class Ops:
     def rename(self, i, v, extra=()):
         v = v.strip()
         if not NAME_RE.match(v):
-            return 'A name is letters, digits and _, and starts with a letter.'
+            return 'A name is letters, digits, and _, and starts with a letter.'
         if any(name_key(x[self.key]) == name_key(v) for j, x in enumerate(self.items) if j != i):
             return 'Another %s already has that name, or the same without underscores and case.' % self.what
         if self.valid(v):
@@ -1763,7 +1763,7 @@ def tune_seconds(t):
 
 
 class ListPage(Editor):
-    """The waves, instruments, songs or sound effects, as a list to open and play."""
+    """The waves, instruments, songs, or sound effects, as a list to open and play."""
 
     def __init__(self, master, app, loc, title, text, rows, new):
         super().__init__(master, app, loc)
@@ -2021,7 +2021,7 @@ class InstrumentEditor(Editor):
                                                                          sticky='w', pady=(z(10), z(3)))
         self.row += 1
         hints = {'volume': '0..15' + (', as wave levels' if kind == 'wave' else '') + ', like 15 12 9 | 6 4',
-                 'duty': '12, 25, 50 or 75, like 12 25 50 | 75 50',
+                 'duty': '12, 25, 50, or 75, like 12 25 50 | 75 50',
                  'pitch': 'semitones above the note, like 0 | 0.3 0 -0.3'}
         self.step_fields = {}
         for what in STEP_KINDS:
@@ -3331,7 +3331,7 @@ def run_new(folder, out=None):
         print('%s already has an audio project (audio.json); nothing was changed.' % folder, file=sys.stderr)
         return 1
     p = Project.create(folder, out)
-    print('made a blank audio project in %s: wave triangle, instruments lead, bass and drum, an empty song; it '
+    print('made a blank audio project in %s: wave triangle, instruments lead, bass, and drum, and an empty song; it '
           'exports to %s. Open it in the editor to add to it.' % (folder, p.export_dir()))
     return 0
 
