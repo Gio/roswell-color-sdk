@@ -1,6 +1,6 @@
 # Pod Link Cable library: reference
 
-This is the reference for the Pod Link Cable library: every function, limit and rule of the library
+This is the reference for the Pod Link Cable library: every function, limit, and rule of the library
 (`plc_dev.h`) and its firmware (`plc_bios.h`, `plc_bios.c`), and the procedure for building the library. The
 guide, [`GUIDE.md`](GUIDE.md), shows them in use. The Roswell Color SDK, which the library works alongside,
 has its own reference.
@@ -51,7 +51,7 @@ nowhere.
 | `inc/plc/plc_dev.h` | The library's header |
 | `lib/plc/libplc.a` | The library |
 | `bios/plc_bios.c` | The firmware's source |
-| `README.md`, `USAGE.md`, `GUIDE.md`, `LICENSE` | The introduction, this reference, the guide and the license |
+| `README.md`, `USAGE.md`, `GUIDE.md`, `LICENSE` | The introduction, this reference, the guide, and the license |
 
 A linked game is built as any game of the SDK, with four things added:
 
@@ -128,7 +128,7 @@ The top of `plc_bios.h` holds the library's settings.
 These are the library's functions for the firmware. A game does not call them.
 
 `void plc__Init(bool Loopback)`
-: Closes the port, empties the buffers and restarts the line's cycle. `Loopback` says whether a loopback plug
+: Closes the port, empties the buffers, and restarts the line's cycle. `Loopback` says whether a loopback plug
   is fitted; it takes effect when the port is first opened.
 
 `void plc__FrameStart(void)`
@@ -142,7 +142,7 @@ These are the library's functions for the firmware. A game does not call them.
 
 ## 4. The frame and the line
 
-The line runs at 8,192 baud. A byte is 10 bits on the line, a start bit, 8 data bits and a stop bit, so the
+The line runs at 8,192 baud. A byte is 10 bits on the line: a start bit, 8 data bits, and a stop bit, so the
 line carries 819.2 bytes each second. It is run in game time, once each frame, around the game's frame
 function:
 
@@ -170,7 +170,7 @@ line stands still while it runs: nothing is received or sent, and bytes for this
   the page seeks a seat. Opening an open port does nothing.
 
 `void plc_LinkClose(void)`
-: Closes the port, empties both buffers and clears the overrun bit. Bytes that arrive while the port is closed
+: Closes the port, empties both buffers, and clears the overrun bit. Bytes that arrive while the port is closed
   are discarded. The page keeps its seat. Closing a closed port does nothing.
 
 `uint8_t plc_LinkStatus(void)`
@@ -329,7 +329,7 @@ Run `make` at the root of the repository. The paths in this section are relative
 | --- | --- |
 | `make`, `make release` | Builds the library, and puts the package together in `plc-v1.0.0/` |
 | `make plc` | Builds the library alone, as `build/libplc.a` |
-| `make dist` | Packs the package as `plc-v1.0.0.tar`, `plc-v1.0.0.tar.gz` and `plc-v1.0.0.tar.lz` |
+| `make dist` | Packs the package as `plc-v1.0.0.tar`, `plc-v1.0.0.tar.gz`, and `plc-v1.0.0.tar.lz` |
 | `make clean` | Removes `build/` and the package |
 | `make distclean` | Removes these and the packs |
 
@@ -363,5 +363,5 @@ plc-v1.0.0/
 | `inc/plc_dev.h` | The library's header |
 | `src/` | The library's source: `link.c`, the port and the line, and `platform.c`, the cable in the browser, which builds only with `emcc`; `internal.h` is shared between them |
 | `bios/` | The firmware: `plc_bios.c` and `plc_bios.h` |
-| `README.md`, `USAGE.md`, `GUIDE.md`, `LICENSE` | The introduction, this reference, the guide and the license |
+| `README.md`, `USAGE.md`, `GUIDE.md`, `LICENSE` | The introduction, this reference, the guide, and the license |
 | `build/`, `plc-v1.0.0/` | Built files |

@@ -129,8 +129,8 @@ EM_JS(void, plc_JsLinkPlug, (int Loopback), {
     };
 
     /* Relay, a stub. The page joins a room of up to four seats by code; the
-     * server forwards "port", "data" and "bye" between seats. Set link.post and
-     * call arrive() as local() does. */
+     * server forwards "port", "data", and "bye" between seats. Set link.post
+     * and call arrive() as local() does. */
     var relay = function() {
         console.warn("[plc] the relay link is not built yet; the link cable stays unplugged");
     };
